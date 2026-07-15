@@ -84,7 +84,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--green); out
 .overview-head p { margin: 0 0 5px; color: var(--green); font: 10px var(--font-geist-mono), monospace; letter-spacing: .13em; }
 .overview-head h2 { margin: 0; font-size: clamp(27px, 3vw, 42px); letter-spacing: -.045em; }
 .overview-head > small { max-width: 360px; color: var(--muted); font-size: 13px; line-height: 1.6; text-align: right; }
-.market-card-grid { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 12px; }
+.market-card-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 9px; scrollbar-width: thin; scrollbar-color: rgba(57,255,120,.25) transparent; }
 .market-card { min-height: 150px; position: relative; overflow: hidden; border: 1px solid var(--line); background: var(--panel); cursor: pointer; text-align: left; transition: transform .18s, border-color .18s, background .18s; }
 .market-card:hover { transform: translateY(-2px); border-color: var(--line-hot); background: rgba(7,22,12,.96); }
 .market-card.toss { padding: 20px; display: flex; flex-direction: column; }
@@ -159,7 +159,7 @@ footer p { max-width: 760px; line-height: 1.6; }
 
 @media (max-width: 1280px) {
   :root { --sidebar: 278px; }
-  .market-card-grid { grid-template-columns: repeat(3, minmax(170px, 1fr)); }
+  .market-card-grid { grid-auto-columns: minmax(220px, 34vw); }
   .chart-workspace { grid-template-columns: 1fr; }
   .detail-panel { min-height: 520px; }
 }
@@ -173,7 +173,7 @@ footer p { max-width: 760px; line-height: 1.6; }
   .console-header { padding-right: 72px; }
   .feed-chip { min-width: 0; }
   .feed-chip small { display: none; }
-  .market-card-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
+  .market-card-grid { grid-auto-columns: minmax(210px, 43vw); }
   .chart-toolbar { align-items: flex-start; flex-direction: column; }
   .period-control { width: 100%; }
   .period-control button { min-width: 0; flex: 1; }
@@ -187,7 +187,7 @@ footer p { max-width: 760px; line-height: 1.6; }
   .market-overview { padding-inline: 14px; }
   .overview-head { align-items: flex-start; flex-direction: column; }
   .overview-head > small { text-align: left; }
-  .market-card-grid { grid-template-columns: 1fr; }
+  .market-card-grid { grid-auto-columns: minmax(235px, 82vw); }
   .market-card { min-height: 142px; }
   .chart-workspace { padding: 10px 14px 54px; }
   .chart-head { align-items: flex-start; flex-direction: column; }

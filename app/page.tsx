@@ -210,6 +210,7 @@ export default function Home() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [clock, setClock] = useState(new Date());
   const searchRef = useRef<HTMLInputElement>(null);
+  const chartRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -292,7 +293,10 @@ export default function Home() {
     : selection.kind === "stock" ? `${selection.symbol} · ${stockData?.stock.market ?? "KRX / US"}`
       : selection.kind === "indicator" ? `${selection.symbol} · TOSS MARKET INDICATOR` : `${selection.symbol} · ${selection.note}`;
 
-  const openSelection = (next: Selection) => { setSelection(next); setSidebarOpen(false); setQuery(""); setResults([]); setSearching(false); };
+  const openSelection = (next: Selection) => {
+    setSelection(next); setSidebarOpen(false); setQuery(""); setResults([]); setSearching(false);
+    window.requestAnimationFrame(() => chartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const indicators = useMemo(() => Object.fromEntries((snapshot?.indicators ?? []).map((item) => [item.symbol, item])), [snapshot]);
   const visibleExternal = [
     { symbol: "FX_IDC:JPYKRW", label: "원/엔(100엔)", note: "TradingView FX · 지연 가능" },
@@ -345,7 +349,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="chart-workspace">
+        <section className="chart-workspace" ref={chartRef}>
           <article className="chart-panel">
             <div className="chart-head">
               <div className="asset-lockup"><span>{selectedTitle.slice(0, 1)}</span><div><small>{selectedSubtitle}</small><h2>{selectedTitle}</h2></div></div>
