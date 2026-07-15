@@ -53,6 +53,10 @@ main { max-width: 1480px; margin: 0 auto; border-inline: 1px solid rgba(75,112,8
 .data-status { display: flex; align-items: center; gap: 10px; color: var(--muted); font: 9px/1.6 var(--font-geist-mono), monospace; }
 .data-status i { width: 7px; height: 7px; border-radius: 50%; background: #e6ba50; box-shadow: 0 0 9px rgba(230,186,80,.45); }
 .data-status b { display: block; color: #d9bd77; font-weight: 500; }
+.data-status button { width: 28px; height: 28px; border: 1px solid var(--line); background: rgba(9,24,14,.8); color: var(--green); cursor: pointer; margin-left: 2px; }
+.data-status.live i { background: var(--green); box-shadow: 0 0 10px var(--green); }
+.data-status.live b { color: var(--green); }
+.data-status.error i, .data-status.ip_not_allowed i { background: var(--red); box-shadow: 0 0 9px rgba(255,101,123,.45); }
 
 .hero-terminal { border: 1px solid var(--line); background: linear-gradient(145deg, rgba(7,18,11,.94), rgba(4,10,6,.95)); box-shadow: 0 32px 80px rgba(0,0,0,.44), 0 0 0 6px rgba(19,62,31,.08); position: relative; }
 .hero-terminal::before, .hero-terminal::after { content: ""; position: absolute; width: 11px; height: 11px; border-color: var(--green); opacity: .8; }
@@ -147,6 +151,7 @@ main { max-width: 1480px; margin: 0 auto; border-inline: 1px solid rgba(75,112,8
 .insight-panel dt { color: var(--muted); }
 .insight-panel dd { color: #c9d9cf; }
 .insight-panel dd.demo { color: #d5b45d; }
+.insight-panel dd.live-data { color: var(--green); }
 
 .pair-table-wrap { margin-top: 14px; }
 .table-head { height: 48px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; border-bottom: 1px solid var(--line); }
@@ -166,6 +171,8 @@ main { max-width: 1480px; margin: 0 auto; border-inline: 1px solid rgba(75,112,8
 .gap-value { font: 600 12px var(--font-geist-mono), monospace; }
 .row-status { color: #718378; font: 8px var(--font-geist-mono), monospace; flex-direction: row !important; align-items: center; }
 .row-status i { width: 5px; height: 5px; border-radius: 50%; background: #d3aa55; }
+.row-status.live { color: #86b996; }
+.row-status.live i { background: var(--green); box-shadow: 0 0 8px rgba(46,255,120,.5); }
 .empty-state { padding: 42px; text-align: center; color: var(--muted); font-size: 12px; }
 
 .method-section { border-top: 1px solid var(--line); padding: 82px clamp(24px, 5vw, 78px); display: grid; grid-template-columns: .7fr 1.3fr; gap: 70px; align-items: center; background: linear-gradient(110deg, rgba(5,16,9,.96), rgba(3,9,5,.76)); }

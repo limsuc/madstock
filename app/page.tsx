@@ -24,6 +24,26 @@ type Pair = {
   updated: string;
   krSeries: number[];
   globalSeries: number[];
+  live?: boolean;
+};
+
+type FeedStatus = "connecting" | "live" | "credentials_required" | "ip_not_allowed" | "error";
+type MarketSnapshot = {
+  status: "live" | "error";
+  code?: string;
+  fetchedAt?: string;
+  fx?: number;
+  prices?: Record<string, { lastPrice: number; currency: "KRW" | "USD"; timestamp: string }>;
+};
+
+const livePairConfig: Record<string, { krSymbol: string; globalSymbol: string; underlyingPerDr: number }> = {
+  skhynix: { krSymbol: "000660", globalSymbol: "SKHY", underlyingPerDr: 0.1 },
+  posco: { krSymbol: "005490", globalSymbol: "PKX", underlyingPerDr: 0.25 },
+  kb: { krSymbol: "105560", globalSymbol: "KB", underlyingPerDr: 1 },
+  shinhan: { krSymbol: "055550", globalSymbol: "SHG", underlyingPerDr: 2 },
+  skt: { krSymbol: "017670", globalSymbol: "SKM", underlyingPerDr: 5 / 9 },
+  lgdisplay: { krSymbol: "034220", globalSymbol: "LPL", underlyingPerDr: 0.5 },
+  kepco: { krSymbol: "015760", globalSymbol: "KEP", underlyingPerDr: 2 },
 };
 
 const pairs: Pair[] = [
@@ -33,20 +53,43 @@ const pairs: Pair[] = [
     companyEn: "SK hynix",
     sector: "반도체",
     krTicker: "000660 · KRX",
-    globalTicker: "HYNIX GDS DR",
-    venue: "LuxSE",
+    globalTicker: "SKHY · NASDAQ",
+    venue: "Nasdaq",
+    instrument: "ADR",
+    ratio: "10 ADR : 1 보통주",
+    krPrice: 2186000,
+    globalPrice: 168.01,
+    fx: 1538.05,
+    fairKr: 2584082,
+    gap: 18.21,
+    changeKr: 0,
+    changeGlobal: 12.8,
+    marketCap: "KRX · NASDAQ",
+    volume: "실시간 연결 대기",
+    updated: "공식 상장 기준 샘플",
+    krSeries: [100, 101, 99.8, 102.4, 104.2, 103.3, 105.8, 107.2, 108.1, 109.8, 111.4, 113.2],
+    globalSeries: [100, 100.7, 100.3, 103.1, 104.8, 104.1, 106.6, 107.9, 109.2, 110.4, 112.1, 113.5],
+  },
+  {
+    id: "skhynix-lux",
+    company: "SK하이닉스",
+    companyEn: "SK hynix · Luxembourg GDR",
+    sector: "반도체",
+    krTicker: "000660 · KRX",
+    globalTicker: "HYXS · LuxSE",
+    venue: "Luxembourg",
     instrument: "GDR",
-    ratio: "1 DR : 1 보통주",
-    krPrice: 273500,
-    globalPrice: 188.2,
-    fx: 1457.2,
-    fairKr: 274214,
-    gap: 0.26,
-    changeKr: 2.14,
-    changeGlobal: 2.51,
-    marketCap: "₩199.1조",
-    volume: "KR 298만 · DR 4.1만",
-    updated: "샘플 · 2분 전",
+    ratio: "1 GDR : 1 보통주",
+    krPrice: 2186000,
+    globalPrice: 1421.28,
+    fx: 1538.05,
+    fairKr: 2186005,
+    gap: 0,
+    changeKr: 0,
+    changeGlobal: 0,
+    marketCap: "보조 비교 페어",
+    volume: "토스 API 미지원 시장",
+    updated: "GDR 지연 샘플",
     krSeries: [100, 101, 99.8, 102.4, 104.2, 103.3, 105.8, 107.2, 108.1, 109.8, 111.4, 113.2],
     globalSeries: [100, 100.7, 100.3, 103.1, 104.8, 104.1, 106.6, 107.9, 109.2, 110.4, 112.1, 113.5],
   },
@@ -151,7 +194,7 @@ const pairs: Pair[] = [
     globalTicker: "SKM · NYSE",
     venue: "New York",
     instrument: "ADR",
-    ratio: "1 ADR : 9 보통주",
+    ratio: "9 ADR : 5 보통주",
     krPrice: 68400,
     globalPrice: 42.1,
     fx: 1457.2,
@@ -217,6 +260,7 @@ const sectors = ["전체", "반도체", "금융", "소재", "통신", "디스플
 const periods = ["1D", "1W", "1M", "3M", "1Y"];
 
 function signed(value: number) {
+  if (!Number.isFinite(value)) return "—";
   return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 }
 
@@ -352,15 +396,100 @@ export default function Home() {
   const [period, setPeriod] = useState("1M");
   const [sort, setSort] = useState<"gap" | "name">("gap");
   const [highContrast, setHighContrast] = useState(false);
+  const [marketPairs, setMarketPairs] = useState(pairs);
+  const [feedStatus, setFeedStatus] = useState<FeedStatus>("connecting");
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [liveFx, setLiveFx] = useState<number | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [chartSeries, setChartSeries] = useState<{ pairId: string; period: string; krSeries: number[]; globalSeries: number[] } | null>(null);
 
-  const selected = pairs.find((pair) => pair.id === selectedId) ?? pairs[0];
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/market", { cache: "no-store" });
+        const data = await response.json() as MarketSnapshot;
+        if (!active) return;
+        if (!response.ok || data.status !== "live" || !data.prices || !data.fx) {
+          setFeedStatus(data.code === "credentials_required" ? "credentials_required" : data.code === "ip_not_allowed" ? "ip_not_allowed" : "error");
+          return;
+        }
+
+        const formatter = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+        setMarketPairs(pairs.map((pair) => {
+          const config = livePairConfig[pair.id];
+          if (!config) return pair;
+          const krPrice = data.prices?.[config.krSymbol]?.lastPrice;
+          const globalPrice = data.prices?.[config.globalSymbol]?.lastPrice;
+          if (!krPrice || !globalPrice) return { ...pair, updated: "심볼 조회 대기" };
+          const fairKr = globalPrice * data.fx! / config.underlyingPerDr;
+          return {
+            ...pair,
+            krPrice,
+            globalPrice,
+            fx: data.fx!,
+            fairKr,
+            gap: (fairKr / krPrice - 1) * 100,
+            changeKr: Number.NaN,
+            changeGlobal: Number.NaN,
+            updated: `LIVE · ${formatter.format(new Date(data.fetchedAt ?? Date.now()))}`,
+            live: true,
+          };
+        }));
+        setLiveFx(data.fx);
+        setLastUpdated(formatter.format(new Date(data.fetchedAt ?? Date.now())));
+        setFeedStatus("live");
+      } catch {
+        if (active) setFeedStatus("error");
+      }
+    };
+
+    setFeedStatus((current) => current === "live" ? current : "connecting");
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [refreshNonce]);
+
+  useEffect(() => {
+    if (feedStatus !== "live" || !livePairConfig[selectedId]) {
+      setChartSeries(null);
+      return;
+    }
+    let active = true;
+    fetch(`/api/market?mode=chart&pair=${encodeURIComponent(selectedId)}&period=${encodeURIComponent(period)}`, { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : Promise.reject())
+      .then((data: { pairId: string; period: string; krSeries: number[]; globalSeries: number[] }) => {
+        if (active && data.krSeries?.length > 1 && data.globalSeries?.length > 1) setChartSeries(data);
+      })
+      .catch(() => { if (active) setChartSeries(null); });
+    return () => { active = false; };
+  }, [feedStatus, period, selectedId]);
+
+  const selectedBase = marketPairs.find((pair) => pair.id === selectedId) ?? marketPairs[0];
+  const selected = chartSeries?.pairId === selectedId && chartSeries.period === period
+    ? { ...selectedBase, krSeries: chartSeries.krSeries, globalSeries: chartSeries.globalSeries }
+    : selectedBase;
+  const averageGap = useMemo(() => {
+    const source = marketPairs.filter((pair) => pair.live);
+    const candidates = source.length ? source : marketPairs;
+    return candidates.reduce((sum, pair) => sum + Math.abs(pair.gap), 0) / candidates.length;
+  }, [marketPairs]);
+  const feedCopy = feedStatus === "live"
+    ? { label: "LIVE FEED", detail: `토스증권 · ${lastUpdated ?? "동기화 중"}` }
+    : feedStatus === "credentials_required"
+      ? { label: "KEY REQUIRED", detail: "Client ID / Secret 설정 필요" }
+      : feedStatus === "ip_not_allowed"
+        ? { label: "IP BLOCKED", detail: "토스 허용 IP 설정 필요" }
+        : feedStatus === "error"
+          ? { label: "RETRYING", detail: "실시간 서버 재연결 중" }
+          : { label: "CONNECTING", detail: "토스증권 시세 연결 중" };
   const filtered = useMemo(() => {
     const value = query.trim().toLowerCase();
-    return pairs
+    return marketPairs
       .filter((pair) => sector === "전체" || pair.sector === sector)
       .filter((pair) => !value || `${pair.company} ${pair.companyEn} ${pair.krTicker} ${pair.globalTicker}`.toLowerCase().includes(value))
       .sort((a, b) => (sort === "gap" ? Math.abs(b.gap) - Math.abs(a.gap) : a.company.localeCompare(b.company, "ko")));
-  }, [query, sector, sort]);
+  }, [marketPairs, query, sector, sort]);
 
   return (
     <div className={highContrast ? "site-shell high-contrast" : "site-shell"}>
@@ -389,26 +518,26 @@ export default function Home() {
             <p>한국 원주와 해외 ADR·GDR을 환율과 전환비율로 맞춰, 시장이 만든 가격의 틈을 한눈에 읽습니다.</p>
             <div className="hero-actions">
               <a className="primary-action" href="#pairs">괴리율 스캔 시작 <span>↘</span></a>
-              <div className="data-status"><i /> <span><b>DEMO FEED</b> 토스증권 API 연결 대기</span></div>
+              <div className={`data-status ${feedStatus}`}><i /> <span><b>{feedCopy.label}</b>{feedCopy.detail}</span><button type="button" onClick={() => setRefreshNonce((value) => value + 1)} aria-label="실시간 시세 새로고침">↻</button></div>
             </div>
           </div>
 
           <div className="hero-terminal" aria-label="핵심 시장 지표">
-            <div className="terminal-head"><span>MARKET_NODE / SEOUL-01</span><span>2026.07.15 22:31 KST</span></div>
+            <div className="terminal-head"><span>MARKET_NODE / SEOUL-01</span><span>{lastUpdated ? `${lastUpdated} KST` : "SYNCING..."}</span></div>
             <div className="terminal-main">
               <div>
                 <small>추적 페어</small>
-                <strong>08</strong>
+                <strong>{marketPairs.length.toString().padStart(2, "0")}</strong>
                 <span>KRX ↔ GLOBAL</span>
               </div>
               <div>
                 <small>평균 절대 괴리</small>
-                <strong>6.58<sup>%</sup></strong>
-                <span className="up">▲ 0.42 TODAY</span>
+                <strong>{averageGap.toFixed(2)}<sup>%</sup></strong>
+                <span className={feedStatus === "live" ? "up" : ""}>{feedStatus === "live" ? "● TOSS LIVE" : "○ SAMPLE FALLBACK"}</span>
               </div>
             </div>
             <div className="terminal-stream">
-              {pairs.slice(0, 4).map((pair) => (
+              {marketPairs.slice(0, 4).map((pair) => (
                 <button type="button" key={pair.id} onClick={() => setSelectedId(pair.id)}>
                   <span>{pair.company}</span><em>{pair.globalTicker.split(" · ")[0]}</em><b className={pair.gap < 0 ? "down" : "up"}>{signed(pair.gap)}</b>
                 </button>
@@ -419,8 +548,8 @@ export default function Home() {
         </section>
 
         <div className="market-tape" aria-label="시장 상태">
-          <span>KRX <b>마감</b></span><span>NYSE <b className="live">거래중</b></span><span>USD/KRW <strong>1,457.20</strong> <em>+0.38%</em></span><span>KOSPI <strong>3,284.17</strong> <em>+0.62%</em></span><span>SOX <strong>6,214.08</strong> <em>+1.14%</em></span>
-          <small>표시값은 UI 검증용 샘플</small>
+          <span>KRX <b>MARKET</b></span><span>NASDAQ <b className="live">SKHY</b></span><span>USD/KRW <strong>{(liveFx ?? selected.fx).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span><span>REFRESH <strong>30 SEC</strong></span><span>SOURCE <strong>{feedStatus === "live" ? "TOSS" : "FALLBACK"}</strong></span>
+          <small>{feedStatus === "live" ? "현재가·환율 실시간 연동" : "API 연결 전에는 샘플값 표시"}</small>
         </div>
 
         <section className="workspace" id="pairs">
@@ -473,7 +602,7 @@ export default function Home() {
                 <div><dt>기준 환율</dt><dd>₩{selected.fx.toLocaleString()}</dd></div>
                 <div><dt>DR 전환비율</dt><dd>{selected.ratio.replace("보통주", "주")}</dd></div>
                 <div><dt>상장 시장</dt><dd>{selected.venue}</dd></div>
-                <div><dt>데이터 상태</dt><dd className="demo">DEMO</dd></div>
+                <div><dt>데이터 상태</dt><dd className={selected.live ? "live-data" : "demo"}>{selected.live ? "TOSS LIVE" : "DELAYED"}</dd></div>
               </dl>
             </aside>
           </div>
@@ -489,7 +618,7 @@ export default function Home() {
                   <span><b>${pair.globalPrice.toLocaleString()}</b><small>{pair.globalTicker}</small></span>
                   <span><b>₩{krw(pair.fairKr)}</b><small>{pair.venue}</small></span>
                   <span className={pair.gap < 0 ? "gap-value down" : "gap-value up"}>{signed(pair.gap)}</span>
-                  <span className="row-status"><i /> {pair.updated}</span>
+                  <span className={pair.live ? "row-status live" : "row-status"}><i /> {pair.updated}</span>
                 </button>
               ))}
               {filtered.length === 0 && <div className="empty-state">검색 조건과 일치하는 페어가 없습니다.</div>}
@@ -503,15 +632,15 @@ export default function Home() {
         </section>
 
         <section className="api-section">
-          <div><small>READY FOR LIVE DATA</small><h2>토스증권 API를 연결하면<br />샘플 데이터가 실시간으로 전환됩니다.</h2><p>국내 원주·환율·해외 DR 시세를 한 어댑터에서 정규화하도록 설계했습니다.</p></div>
-          <div className="api-terminal"><span>$ feed connect toss-securities</span><span>→ auth: waiting_for_credentials</span><span>→ symbols: 8 pairs mapped</span><span className="ready">→ ui: READY_</span></div>
+          <div><small>TOSS SECURITIES LIVE FEED</small><h2>현재가·환율은 30초마다,<br />비교 차트는 종목 선택 때 갱신됩니다.</h2><p>SK하이닉스 000660과 Nasdaq SKHY를 10 ADR 대 원주 1주의 공식 전환비율로 정규화합니다.</p></div>
+          <div className="api-terminal"><span>$ feed connect toss-securities</span><span>→ auth: {feedStatus === "live" ? "oauth2_connected" : feedStatus}</span><span>→ primary: 000660 ↔ SKHY</span><span>→ ratio: 10 ADR = 1 KRX share</span><span className="ready">→ ui: {feedStatus === "live" ? "STREAMING_" : "READY_FOR_KEY_"}</span></div>
         </section>
       </main>
 
       <footer>
         <div className="brand footer-brand"><span className="brand-mark">D//L</span><span>DUALIST</span></div>
-        <p>국내외 이중상장 가격 비교 터미널 · 데이터 시각화 데모</p>
-        <p className="disclaimer">본 서비스의 모든 수치는 현재 UI 검증용 샘플이며 투자 권유가 아닙니다. 실제 매매 전 거래소·증권사의 공식 시세를 확인하세요.</p>
+        <p>국내외 이중상장 가격 비교 터미널 · 토스증권 시세 연동</p>
+        <p className="disclaimer">실시간 표시는 토스증권 API가 지원하는 KRX·미국 종목에 한합니다. 런던·룩셈부르크 GDR은 지연 샘플이며, 모든 정보는 투자 권유가 아닙니다.</p>
         <span>© 2026 DUALIST LAB</span>
       </footer>
     </div>
