@@ -1,31 +1,32 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Period = "minute" | "day" | "week" | "month";
 type Candle = { timestamp: string; open: number; high: number; low: number; close: number; volume: number };
 type PairPoint = { timestamp: string; value: number };
 type Pair = {
   id: string; company: string; companyEn: string; krSymbol: string; globalSymbol: string; venue: string; ratio: string;
-  krPrice: number; globalPrice: number; convertedPrice: number; gap: number | null; timestamp?: string;
+  krPrice: number | null; globalPrice: number | null; convertedPrice: number | null; gap: number | null; timestamp?: string; source?: string;
 };
+type MarketMetric = { symbol: string; label: string; value: number | null; changeRate: number | null; timestamp?: string | null; source: string; delay: string };
 type Snapshot = {
-  status: "live"; fetchedAt: string;
-  fx: { value: number; timestamp: string };
-  indicators: Array<{ symbol: string; label: string; value: number; timestamp: string }>;
+  status: "live"; fetchedAt: string; source: string; providerMode: string;
+  fx: { value: number | null; timestamp: string | null };
+  indicators: MarketMetric[]; markets: MarketMetric[];
   pairs: Pair[];
 };
 type SearchResult = { symbol: string; name: string; englishName: string; market: string; provider: string };
 type StockData = {
   stock: { symbol: string; name: string; englishName: string; market: string; currency: "KRW" | "USD"; securityType: string; sharesOutstanding?: string | null; listDate?: string | null };
   price: { lastPrice: number; currency: "KRW" | "USD"; timestamp: string };
-  candles: Candle[];
+  candles: Candle[]; source: string; effectivePeriod: Period; delayed: boolean;
 };
 type Selection =
   | { kind: "pair"; id: string }
   | { kind: "stock"; symbol: string; label: string }
   | { kind: "indicator"; symbol: "KOSPI" | "KOSDAQ"; label: string }
-  | { kind: "tradingview"; symbol: string; label: string; note: string };
+  | { kind: "market"; symbol: string; label: string; note: string };
 
 const pairDirectory = [
   { id: "skhynix", company: "SK하이닉스", kr: "000660", global: "SKHY", venue: "NASDAQ" },
@@ -105,38 +106,6 @@ function MatrixRain() {
   return <canvas ref={ref} className="matrix-rain" aria-hidden="true" />;
 }
 
-function TradingViewMini({ symbol }: { symbol: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    ref.current.replaceChildren();
-    const host = document.createElement("div");
-    host.className = "tradingview-widget-container__widget";
-    const script = document.createElement("script");
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js";
-    script.async = true;
-    script.textContent = JSON.stringify({ symbol, width: "100%", height: 112, locale: "kr", dateRange: "1D", colorTheme: "dark", isTransparent: true, autosize: true, largeChartUrl: "", chartOnly: false, noTimeScale: true });
-    ref.current.append(host, script);
-  }, [symbol]);
-  return <div ref={ref} className="tv-mini" aria-label={`${symbol} 시장 차트`} />;
-}
-
-function TradingViewChart({ symbol, period }: { symbol: string; period: Period }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    ref.current.replaceChildren();
-    const host = document.createElement("div");
-    host.className = "tradingview-widget-container__widget";
-    const script = document.createElement("script");
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-    script.async = true;
-    script.textContent = JSON.stringify({ autosize: true, symbol, interval: period === "minute" ? "1" : period === "day" ? "D" : period === "week" ? "W" : "M", timezone: "Asia/Seoul", theme: "dark", style: "1", locale: "kr", backgroundColor: "rgba(4, 12, 7, 1)", gridColor: "rgba(61, 112, 75, .14)", hide_top_toolbar: true, allow_symbol_change: false, save_image: false, calendar: false, support_host: "https://www.tradingview.com" });
-    ref.current.append(host, script);
-  }, [period, symbol]);
-  return <div ref={ref} className="tv-chart" aria-label={`${symbol} 상세 차트`} />;
-}
-
 function FinancialChart({ candles, krSeries, globalSeries, loading }: { candles?: Candle[]; krSeries?: PairPoint[]; globalSeries?: PairPoint[]; loading?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -203,6 +172,7 @@ export default function Home() {
   const [pairChart, setPairChart] = useState<{ krSeries: PairPoint[]; globalSeries: PairPoint[] } | null>(null);
   const [stockData, setStockData] = useState<StockData | null>(null);
   const [indicatorCandles, setIndicatorCandles] = useState<Candle[] | null>(null);
+  const [chartMeta, setChartMeta] = useState<{ source: string; effectivePeriod: string; delayed: boolean } | null>(null);
   const [chartLoading, setChartLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -223,7 +193,7 @@ export default function Home() {
           const code = data.code === "credentials_required" ? "credentials_required" : data.code === "ip_not_allowed" ? "ip_not_allowed" : "error";
           setFeedStatus(code); setFeedMessage(data.message ?? "시세 서버 재연결 중"); return;
         }
-        setSnapshot(data); setFeedStatus("live"); setFeedMessage(`토스증권 · ${timeLabel(data.fetchedAt)} KST`);
+        setSnapshot(data); setFeedStatus("live"); setFeedMessage(`${data.source} · ${timeLabel(data.fetchedAt)} KST`);
       } catch { if (active) { setFeedStatus("error"); setFeedMessage("시세 서버 재연결 중"); } }
     };
     refresh(); const timer = window.setInterval(refresh, 30000);
@@ -258,21 +228,23 @@ export default function Home() {
   }, [query]);
 
   useEffect(() => {
-    if (selection.kind === "tradingview") return;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setChartLoading(true); setPairChart(null); setStockData(null); setIndicatorCandles(null);
+      setChartLoading(true); setPairChart(null); setStockData(null); setIndicatorCandles(null); setChartMeta(null);
     });
     const params = selection.kind === "pair"
       ? `mode=pair-chart&pair=${encodeURIComponent(selection.id)}`
       : selection.kind === "stock"
         ? `mode=stock&symbol=${encodeURIComponent(selection.symbol)}`
-        : `mode=indicator&symbol=${encodeURIComponent(selection.symbol)}`;
+        : selection.kind === "indicator"
+          ? `mode=indicator&symbol=${encodeURIComponent(selection.symbol)}`
+          : `mode=market-chart&symbol=${encodeURIComponent(selection.symbol)}`;
     fetch(`/api/market?${params}&period=${period}`, { cache: "no-store" })
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.message ?? "차트 조회 실패"); return data; })
       .then((data) => {
         if (!active) return;
+        setChartMeta({ source: data.source ?? "Public market feed", effectivePeriod: data.effectivePeriod ?? period, delayed: Boolean(data.delayed) });
         if (selection.kind === "pair") setPairChart({ krSeries: data.krSeries ?? [], globalSeries: data.globalSeries ?? [] });
         else if (selection.kind === "stock") setStockData(data);
         else setIndicatorCandles(data.candles ?? []);
@@ -291,22 +263,13 @@ export default function Home() {
       : selection.label;
   const selectedSubtitle = selection.kind === "pair" ? `${selectedPairMeta?.kr} KRX ↔ ${selectedPairMeta?.global} ${selectedPairMeta?.venue}`
     : selection.kind === "stock" ? `${selection.symbol} · ${stockData?.stock.market ?? "KRX / US"}`
-      : selection.kind === "indicator" ? `${selection.symbol} · TOSS MARKET INDICATOR` : `${selection.symbol} · ${selection.note}`;
+      : selection.kind === "indicator" ? `${selection.symbol} · PUBLIC MARKET INDICATOR` : `${selection.symbol} · ${selection.note}`;
 
   const openSelection = (next: Selection) => {
     setSelection(next); setSidebarOpen(false); setQuery(""); setResults([]); setSearching(false);
     window.requestAnimationFrame(() => chartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  const indicators = useMemo(() => Object.fromEntries((snapshot?.indicators ?? []).map((item) => [item.symbol, item])), [snapshot]);
-  const visibleExternal = [
-    { symbol: "FX_IDC:JPYKRW", label: "원/엔(100엔)", note: "TradingView FX · 지연 가능" },
-    { symbol: "TVC:USOIL", label: "WTI 국제유가", note: "TradingView · 지연 가능" },
-    ...(nightMode ? [
-      { symbol: "CME_MINI:ES1!", label: "미국 S&P 야간선물", note: "CME · 거래소 지연 가능" },
-      { symbol: "CME_MINI:NQ1!", label: "미국 나스닥 야간선물", note: "CME · 거래소 지연 가능" },
-      { symbol: "EUREX:FBK2", label: "코스피200 야간선물", note: "Eurex/KRX Link · 구독 필요 가능" },
-    ] : []),
-  ];
+  const visibleMarkets = (snapshot?.markets ?? []).filter((item) => nightMode || !["ES", "NQ", "KS200"].includes(item.symbol));
 
   return (
     <div className="terminal-shell">
@@ -337,15 +300,16 @@ export default function Home() {
       <main className="main-console">
         <header className="console-header">
           <div><span className="breadcrumb">MARKET / LIVE / SEOUL</span><h1>실시간 시장 터미널</h1></div>
-          <div className={`feed-chip ${feedStatus}`}><i /><span><b>{feedStatus === "live" ? "LIVE FEED" : feedStatus === "credentials_required" ? "KEY REQUIRED" : feedStatus === "ip_not_allowed" ? "IP BLOCKED" : "CONNECTING"}</b><small>{feedMessage}</small></span></div>
+          <div className={`feed-chip ${feedStatus}`}><i /><span><b>{feedStatus === "live" ? "PUBLIC LIVE FEED" : "CONNECTING"}</b><small>{feedMessage}</small></span></div>
         </header>
 
         <section className="market-overview" aria-label="주요 시장 지표">
-          <div className="overview-head"><div><span>00</span><p>{nightMode ? "NIGHT SESSION" : "DAY SESSION"}</p><h2>주요 시장 지표</h2></div><small>{nightMode ? "20:00 이후 · 미국/코스피 야간선물 포함" : "08:00–20:00 · 국내지수/환율/원유"}</small></div>
+          <div className="overview-head"><div><span>00</span><p>{nightMode ? "NIGHT SESSION" : "DAY SESSION"}</p><h2>주요 시장 지표</h2></div><small>{nightMode ? "20:00 이후 · 미국 선물/코스피200 야간 참고지표 포함" : "08:00–20:00 · 국내지수/환율/원유"}</small></div>
           <div className="market-card-grid">
-            {(["KOSPI", "KOSDAQ"] as const).map((symbol) => <button className="market-card toss" type="button" key={symbol} onClick={() => openSelection({ kind: "indicator", symbol, label: symbol === "KOSPI" ? "코스피" : "코스닥" })}><span className="card-source">TOSS LIVE</span><small>{symbol === "KOSPI" ? "코스피" : "코스닥"}</small><strong>{number(indicators[symbol]?.value)}</strong><em>차트 열기 ↗</em></button>)}
-            <button className="market-card toss" type="button" onClick={() => openSelection({ kind: "tradingview", symbol: "FX_IDC:USDKRW", label: "원/달러 환율", note: "토스 현재가 · TradingView 차트" })}><span className="card-source">TOSS 1MIN</span><small>원/달러 환율</small><strong>{number(snapshot?.fx.value)}</strong><em>USD / KRW ↗</em></button>
-            {visibleExternal.map((item) => <div className="market-card external" key={item.symbol}><button className="external-open" type="button" onClick={() => openSelection({ kind: "tradingview", ...item })} aria-label={`${item.label} 상세 차트 열기`} /><span className="external-label">{item.label}<small>{item.note}</small></span><TradingViewMini symbol={item.symbol} /></div>)}
+            {visibleMarkets.map((item) => <button className="market-card toss" type="button" key={item.symbol} onClick={() => item.symbol === "KOSPI" || item.symbol === "KOSDAQ" ? openSelection({ kind: "indicator", symbol: item.symbol, label: item.label }) : openSelection({ kind: "market", symbol: item.symbol, label: item.label, note: `${item.source} · ${item.delay}` })}>
+              <span className="card-source">{item.source.includes("Yahoo") ? "YAHOO" : "NAVER"} · {item.delay}</span><small>{item.label}</small><strong>{number(item.value)}</strong><em className={(item.changeRate ?? 0) < 0 ? "negative" : ""}>{signed(item.changeRate)} · 차트 ↗</em>
+            </button>)}
+            {!snapshot && Array.from({ length: nightMode ? 8 : 5 }, (_, index) => <div className="market-card toss skeleton" key={index}><span className="card-source">CONNECTING</span><small>공개 시세 연결 중</small><strong>—</strong><em>자동 재시도</em></div>)}
           </div>
         </section>
 
@@ -360,10 +324,8 @@ export default function Home() {
               <div className="legend">{selection.kind === "pair" ? <><span className="kr">KRX 원주</span><span className="adr">해외 ADR</span><small>기준가=100</small></> : <span className="candles">OHLC 캔들</span>}</div>
               <div className="period-control">{periods.map((item) => <button type="button" key={item.id} className={period === item.id ? "active" : ""} onClick={() => setPeriod(item.id)}><b>{item.label}</b><small>{item.hint}</small></button>)}</div>
             </div>
-            {selection.kind === "tradingview"
-              ? <TradingViewChart symbol={selection.symbol} period={period} />
-              : <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} loading={chartLoading} />}
-            <div className="chart-foot"><span>UPDATED <b>{timeLabel(selection.kind === "stock" ? stockData?.price.timestamp : snapshot?.fetchedAt)}</b></span><span>SOURCE <b>{selection.kind === "tradingview" ? selection.note : "TOSS SECURITIES OPEN API"}</b></span><span>REFRESH <b>{selection.kind === "tradingview" ? "PROVIDER" : "30 SEC"}</b></span></div>
+            <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} loading={chartLoading} />
+            <div className="chart-foot"><span>UPDATED <b>{timeLabel(selection.kind === "stock" ? stockData?.price.timestamp : snapshot?.fetchedAt)}</b></span><span>SOURCE <b>{chartMeta?.source ?? snapshot?.source ?? "PUBLIC MARKET FEED"}</b></span><span>PERIOD <b>{chartMeta?.effectivePeriod === "minute" ? "1 MIN" : chartMeta?.effectivePeriod?.toUpperCase() ?? period.toUpperCase()}{chartMeta?.delayed ? " · DAILY FALLBACK" : ""}</b></span><span>REFRESH <b>30 SEC</b></span></div>
           </article>
 
           <aside className="detail-panel">
@@ -376,9 +338,9 @@ export default function Home() {
               <div className="detail-kicker">STOCK INFORMATION <i /></div><p>{stockData?.stock.englishName ?? selection.label}</p><strong className="stock-symbol">{stockData?.stock.symbol ?? selection.symbol}</strong><h3>{stockData?.stock.market ?? "조회 중"}</h3>
               <dl><div><dt>현재가</dt><dd>{stockData ? money(stockData.price.lastPrice, stockData.price.currency) : "—"}</dd></div><div><dt>통화</dt><dd>{stockData?.stock.currency ?? "—"}</dd></div><div><dt>상품 유형</dt><dd>{stockData?.stock.securityType ?? "—"}</dd></div><div><dt>상장일</dt><dd>{stockData?.stock.listDate ?? "—"}</dd></div><div><dt>발행주식수</dt><dd>{stockData?.stock.sharesOutstanding ? number(Number(stockData.stock.sharesOutstanding), 0) : "—"}</dd></div></dl>
             </>}
-            {(selection.kind === "indicator" || selection.kind === "tradingview") && <>
+            {(selection.kind === "indicator" || selection.kind === "market") && <>
               <div className="detail-kicker">MARKET INDICATOR <i /></div><p>{selectedSubtitle}</p><strong className="stock-symbol">{selection.symbol}</strong><h3>{selection.label}</h3>
-              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{timeLabel(clock.toISOString())}</dd></div><div><dt>데이터</dt><dd>{selection.kind === "indicator" ? "토스증권" : "TradingView"}</dd></div><div><dt>지연 여부</dt><dd>{selection.kind === "indicator" ? "실시간성 시세" : "거래소별 상이"}</dd></div></dl>
+              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{timeLabel(clock.toISOString())}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{chartMeta?.effectivePeriod ?? period}{chartMeta?.delayed ? " (일봉 대체)" : ""}</dd></div></dl>
             </>}
             <div className="privacy-note"><b>PRIVACY LOCK</b><p>이 화면은 공개 시장 시세만 사용합니다. 계좌번호, 잔고, 보유종목, 주문·체결 개인정보 API는 코드에서 차단되어 있습니다.</p></div>
           </aside>

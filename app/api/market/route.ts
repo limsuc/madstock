@@ -1,16 +1,18 @@
 export const dynamic = "force-dynamic";
 
-const TOSS_API_BASE = "https://openapi.tossinvest.com";
-const YAHOO_SEARCH_BASE = "https://query2.finance.yahoo.com/v1/finance/search";
+const NAVER_API = "https://api.stock.naver.com";
+const NAVER_MOBILE = "https://m.stock.naver.com/api";
+const YAHOO_SEARCH = "https://query2.finance.yahoo.com/v1/finance/search";
+const YAHOO_CHARTS = ["https://query1.finance.yahoo.com/v8/finance/chart", "https://query2.finance.yahoo.com/v8/finance/chart"];
 
 const adrPairs = {
-  skhynix: { company: "SK하이닉스", companyEn: "SK hynix", krSymbol: "000660", globalSymbol: "SKHY", venue: "NASDAQ", underlyingPerDr: 0.1, ratio: "10 ADR : 1 원주" },
-  posco: { company: "POSCO홀딩스", companyEn: "POSCO Holdings", krSymbol: "005490", globalSymbol: "PKX", venue: "NYSE", underlyingPerDr: 0.25, ratio: "4 ADR : 1 원주" },
-  kb: { company: "KB금융", companyEn: "KB Financial", krSymbol: "105560", globalSymbol: "KB", venue: "NYSE", underlyingPerDr: 1, ratio: "1 ADR : 1 원주" },
-  shinhan: { company: "신한지주", companyEn: "Shinhan Financial", krSymbol: "055550", globalSymbol: "SHG", venue: "NYSE", underlyingPerDr: 2, ratio: "1 ADR : 2 원주" },
-  skt: { company: "SK텔레콤", companyEn: "SK Telecom", krSymbol: "017670", globalSymbol: "SKM", venue: "NYSE", underlyingPerDr: 5 / 9, ratio: "9 ADR : 5 원주" },
-  lgdisplay: { company: "LG디스플레이", companyEn: "LG Display", krSymbol: "034220", globalSymbol: "LPL", venue: "NYSE", underlyingPerDr: 0.5, ratio: "2 ADR : 1 원주" },
-  kepco: { company: "한국전력", companyEn: "Korea Electric Power", krSymbol: "015760", globalSymbol: "KEP", venue: "NYSE", underlyingPerDr: 2, ratio: "1 ADR : 2 원주" },
+  skhynix: { company: "SK하이닉스", companyEn: "SK hynix", krSymbol: "000660", globalSymbol: "SKHY", globalNaver: "SKHY.O", venue: "NASDAQ", underlyingPerDr: 0.1, ratio: "10 ADR : 1 원주" },
+  posco: { company: "POSCO홀딩스", companyEn: "POSCO Holdings", krSymbol: "005490", globalSymbol: "PKX", globalNaver: "PKX", venue: "NYSE", underlyingPerDr: 0.25, ratio: "4 ADR : 1 원주" },
+  kb: { company: "KB금융", companyEn: "KB Financial", krSymbol: "105560", globalSymbol: "KB", globalNaver: "KB", venue: "NYSE", underlyingPerDr: 1, ratio: "1 ADR : 1 원주" },
+  shinhan: { company: "신한지주", companyEn: "Shinhan Financial", krSymbol: "055550", globalSymbol: "SHG", globalNaver: "SHG", venue: "NYSE", underlyingPerDr: 1, ratio: "1 ADR : 1 원주" },
+  skt: { company: "SK텔레콤", companyEn: "SK Telecom", krSymbol: "017670", globalSymbol: "SKM", globalNaver: "SKM", venue: "NYSE", underlyingPerDr: 5 / 9, ratio: "9 ADR : 5 원주" },
+  lgdisplay: { company: "LG디스플레이", companyEn: "LG Display", krSymbol: "034220", globalSymbol: "LPL", globalNaver: "LPL", venue: "NYSE", underlyingPerDr: 0.5, ratio: "2 ADR : 1 원주" },
+  kepco: { company: "한국전력", companyEn: "Korea Electric Power", krSymbol: "015760", globalSymbol: "KEP", globalNaver: "KEP", venue: "NYSE", underlyingPerDr: 0.5, ratio: "2 ADR : 1 원주" },
 } as const;
 
 const directory = [
@@ -36,15 +38,24 @@ const directory = [
 ] as const;
 
 type PairId = keyof typeof adrPairs;
-type TokenCache = { value: string; expiresAt: number };
-type TossErrorBody = { error?: { code?: string; message?: string } | string; error_description?: string };
-type RawCandle = { timestamp: string; openPrice: string; highPrice: string; lowPrice: string; closePrice: string; volume: string; currency?: string };
 type Candle = { timestamp: string; open: number; high: number; low: number; close: number; volume: number };
-type Price = { symbol: string; timestamp: string; lastPrice: string; currency: "KRW" | "USD" };
-type StockInfo = { symbol: string; name: string; englishName: string; market: string; currency: "KRW" | "USD"; securityType: string; status: string; sharesOutstanding?: string | null; listDate?: string | null };
+type NaverBasic = {
+  stockName?: string; stockNameEng?: string; symbolCode?: string; reutersCode?: string; closePrice?: string;
+  fluctuationsRatio?: string; localTradedAt?: string; delayTimeName?: string;
+  stockExchangeType?: { name?: string; nameKor?: string; nameEng?: string; code?: string };
+  currencyType?: { code?: string }; stockItemTotalInfos?: Array<{ key: string; value: string }>;
+};
+type NaverPrice = { localTradedAt: string; closePrice: string; fluctuationsRatio?: string; openPrice?: string; highPrice?: string; lowPrice?: string };
+type NaverChart = { priceInfos?: Array<{ localDate: string; closePrice: number; openPrice: number; highPrice: number; lowPrice: number; accumulatedTradingVolume?: number }> };
+type NaverMajor = { reutersCode?: string; name?: string; closePrice?: string; fluctuationsRatio?: string; localTradedAt?: string; delayTimeName?: string };
+type YahooResult = {
+  meta?: { regularMarketPrice?: number; previousClose?: number; chartPreviousClose?: number; currency?: string; exchangeName?: string; fullExchangeName?: string; shortName?: string; longName?: string; regularMarketTime?: number };
+  timestamp?: number[];
+  indicators?: { quote?: Array<{ open?: Array<number | null>; high?: Array<number | null>; low?: Array<number | null>; close?: Array<number | null>; volume?: Array<number | null> }> };
+};
+type SearchItem = { symbol: string; name: string; englishName: string; market: string; provider: string };
 
-let tokenCache: TokenCache | undefined;
-let pendingToken: Promise<string> | undefined;
+let snapshotCache: { expiresAt: number; value: unknown } | undefined;
 
 class MarketApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -54,59 +65,28 @@ function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store, max-age=0" } });
 }
 
-async function issueToken() {
-  const clientId = process.env.TOSS_INVEST_CLIENT_ID;
-  const clientSecret = process.env.TOSS_INVEST_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new MarketApiError(503, "credentials_required", "토스증권 Client ID와 Client Secret이 필요합니다.");
-
-  const response = await fetch(`${TOSS_API_BASE}/oauth2/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }),
-    signal: AbortSignal.timeout(8000),
-  });
-  const body = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number } & TossErrorBody;
-  if (!response.ok || !body.access_token) {
-    const code = response.status === 403 ? "ip_not_allowed" : response.status === 401 ? "invalid_credentials" : "auth_failed";
-    throw new MarketApiError(response.status || 502, code, body.error_description ?? "토스증권 인증에 실패했습니다.");
-  }
-  tokenCache = { value: body.access_token, expiresAt: Date.now() + Math.max((body.expires_in ?? 86400) - 120, 60) * 1000 };
-  return body.access_token;
-}
-
-async function getToken() {
-  if (tokenCache && tokenCache.expiresAt > Date.now()) return tokenCache.value;
-  if (!pendingToken) pendingToken = issueToken().finally(() => { pendingToken = undefined; });
-  return pendingToken;
-}
-
-async function tossGet<T>(path: string, retry = true): Promise<T> {
-  const token = await getToken();
-  const response = await fetch(`${TOSS_API_BASE}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (response.status === 401 && retry) { tokenCache = undefined; return tossGet<T>(path, false); }
-  const body = await response.json().catch(() => ({})) as T & TossErrorBody;
-  if (!response.ok) {
-    const nested = typeof body.error === "object" ? body.error : undefined;
-    const code = response.status === 403 ? "ip_not_allowed" : nested?.code ?? "upstream_error";
-    throw new MarketApiError(response.status, code, nested?.message ?? "토스증권 공개 시세 조회에 실패했습니다.");
-  }
-  return body;
+function parseNumber(value: string | number | null | undefined) {
+  const parsed = Number(String(value ?? "").replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function validateSymbol(value: string) {
-  const symbol = value.trim().toUpperCase();
+  const symbol = value.trim().toUpperCase().replace(/\.(KS|KQ)$/i, "");
   if (!/^[A-Z0-9.-]{1,16}$/.test(symbol)) throw new MarketApiError(400, "invalid_symbol", "올바른 종목코드 또는 티커를 입력해 주세요.");
   return symbol;
 }
 
-function periodConfig(period: string) {
-  if (period === "minute") return { interval: "1m", count: 200, group: "none" as const };
-  if (period === "week") return { interval: "1d", count: 200, group: "week" as const };
-  if (period === "month") return { interval: "1d", count: 200, group: "month" as const };
-  return { interval: "1d", count: 120, group: "none" as const };
+async function providerGet<T>(url: string, timeout = 6000): Promise<T> {
+  const response = await fetch(url, {
+    headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; DUALIST-Market/1.0)" },
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok) throw new MarketApiError(response.status, "provider_unavailable", `시세 공급자 응답 오류 (${response.status})`);
+  return response.json() as Promise<T>;
+}
+
+function periodGroup(period: string) {
+  return period === "week" ? "week" as const : period === "month" ? "month" as const : "none" as const;
 }
 
 function candleKey(timestamp: string, group: "none" | "week" | "month") {
@@ -121,14 +101,11 @@ function candleKey(timestamp: string, group: "none" | "week" | "month") {
   return timestamp;
 }
 
-function normalizeCandles(raw: RawCandle[], group: "none" | "week" | "month") {
-  const ordered = [...raw].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  const mapped: Candle[] = ordered.map((item) => ({
-    timestamp: item.timestamp, open: Number(item.openPrice), high: Number(item.highPrice), low: Number(item.lowPrice), close: Number(item.closePrice), volume: Number(item.volume),
-  })).filter((item) => [item.open, item.high, item.low, item.close].every(Number.isFinite));
-  if (group === "none") return mapped;
+function aggregateCandles(candles: Candle[], group: "none" | "week" | "month") {
+  const ordered = [...candles].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  if (group === "none") return ordered;
   const groups = new Map<string, Candle>();
-  for (const candle of mapped) {
+  for (const candle of ordered) {
     const key = candleKey(candle.timestamp, group);
     const current = groups.get(key);
     if (!current) groups.set(key, { ...candle, timestamp: key });
@@ -137,11 +114,115 @@ function normalizeCandles(raw: RawCandle[], group: "none" | "week" | "month") {
   return [...groups.values()];
 }
 
-async function getCandles(symbol: string, period: string) {
-  const config = periodConfig(period);
-  const query = new URLSearchParams({ symbol, interval: config.interval, count: String(config.count), adjusted: "true" });
-  const envelope = await tossGet<{ result: { candles: RawCandle[] } }>(`/api/v1/candles?${query}`);
-  return normalizeCandles(envelope.result.candles, config.group);
+function dateFromNaver(value: string) {
+  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T00:00:00+09:00`;
+  return value;
+}
+
+function candlesFromNaver(body: NaverChart, group: "none" | "week" | "month") {
+  const candles = (body.priceInfos ?? []).map((item) => ({
+    timestamp: dateFromNaver(item.localDate), open: item.openPrice, high: item.highPrice, low: item.lowPrice,
+    close: item.closePrice, volume: item.accumulatedTradingVolume ?? 0,
+  })).filter((item) => [item.open, item.high, item.low, item.close].every(Number.isFinite));
+  return aggregateCandles(candles, group);
+}
+
+function marketOf(symbol: string) {
+  return directory.find(([item]) => item === symbol)?.[3] ?? (/^\d{6}$/.test(symbol) ? "KOSPI" : "NASDAQ");
+}
+
+function naverWorldCodes(symbol: string) {
+  const pair = Object.values(adrPairs).find((item) => item.globalSymbol === symbol);
+  if (pair) return [pair.globalNaver];
+  return marketOf(symbol) === "NYSE" ? [symbol, `${symbol}.N`, `${symbol}.O`] : [`${symbol}.O`, symbol, `${symbol}.N`];
+}
+
+async function naverBasic(symbol: string): Promise<NaverBasic> {
+  if (/^\d{6}$/.test(symbol)) return providerGet<NaverBasic>(`${NAVER_MOBILE}/stock/${symbol}/basic`);
+  let lastError: unknown;
+  for (const code of naverWorldCodes(symbol)) {
+    try { return await providerGet<NaverBasic>(`${NAVER_API}/stock/${encodeURIComponent(code)}/basic`); }
+    catch (error) { lastError = error; }
+  }
+  throw lastError ?? new MarketApiError(404, "stock_not_found", "종목을 찾지 못했습니다.");
+}
+
+async function naverCandles(symbol: string, period: string) {
+  const group = periodGroup(period);
+  if (/^\d{6}$/.test(symbol)) {
+    const body = await providerGet<NaverChart>(`${NAVER_API}/chart/domestic/item/${symbol}?periodType=dayCandle`);
+    return candlesFromNaver(body, group);
+  }
+  let lastError: unknown;
+  for (const code of naverWorldCodes(symbol)) {
+    try {
+      const body = await providerGet<NaverChart>(`${NAVER_API}/chart/foreign/item/${encodeURIComponent(code)}?periodType=dayCandle`);
+      const candles = candlesFromNaver(body, group);
+      if (candles.length) return candles;
+    } catch (error) { lastError = error; }
+  }
+  throw lastError ?? new MarketApiError(404, "chart_not_found", "차트 데이터를 찾지 못했습니다.");
+}
+
+function yahooSymbols(symbol: string) {
+  if (!/^\d{6}$/.test(symbol)) return [symbol];
+  return marketOf(symbol) === "KOSDAQ" ? [`${symbol}.KQ`, `${symbol}.KS`] : [`${symbol}.KS`, `${symbol}.KQ`];
+}
+
+function yahooConfig(period: string) {
+  if (period === "minute") return { interval: "1m", range: "1d" };
+  return { interval: "1d", range: period === "month" ? "10y" : period === "week" ? "5y" : "1y" };
+}
+
+async function yahooRaw(symbol: string, period: string): Promise<YahooResult> {
+  const { interval, range } = yahooConfig(period);
+  let lastError: unknown;
+  for (const base of YAHOO_CHARTS) {
+    try {
+      const body = await providerGet<{ chart?: { result?: YahooResult[]; error?: { description?: string } } }>(`${base}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}&includePrePost=true`, 5500);
+      const result = body.chart?.result?.[0];
+      if (result) return result;
+    } catch (error) { lastError = error; }
+  }
+  throw lastError ?? new MarketApiError(502, "yahoo_unavailable", "Yahoo Finance 차트 연결에 실패했습니다.");
+}
+
+function candlesFromYahoo(result: YahooResult, group: "none" | "week" | "month", multiplier = 1) {
+  const quote = result.indicators?.quote?.[0];
+  const timestamps = result.timestamp ?? [];
+  if (!quote) return [];
+  const candles = timestamps.flatMap((stamp, index) => {
+    const close = quote.close?.[index]; const open = quote.open?.[index] ?? close;
+    const high = quote.high?.[index] ?? close; const low = quote.low?.[index] ?? close;
+    if ([open, high, low, close].some((value) => value == null || !Number.isFinite(value))) return [];
+    return [{ timestamp: new Date(stamp * 1000).toISOString(), open: open! * multiplier, high: high! * multiplier, low: low! * multiplier, close: close! * multiplier, volume: quote.volume?.[index] ?? 0 }];
+  });
+  return aggregateCandles(candles, group);
+}
+
+async function yahooCandles(symbol: string, period: string) {
+  let lastError: unknown;
+  for (const candidate of yahooSymbols(symbol)) {
+    try {
+      const result = await yahooRaw(candidate, period);
+      const candles = candlesFromYahoo(result, periodGroup(period));
+      if (candles.length) return { candles, meta: result.meta, resolvedSymbol: candidate };
+    } catch (error) { lastError = error; }
+  }
+  throw lastError ?? new MarketApiError(404, "chart_not_found", "차트 데이터를 찾지 못했습니다.");
+}
+
+async function stockCandles(symbol: string, period: string) {
+  if (period === "minute") {
+    try { return { ...(await yahooCandles(symbol, period)), source: "Yahoo Finance", effectivePeriod: "minute", delayed: false }; }
+    catch { /* daily fallback below */ }
+  }
+  try {
+    return { candles: await naverCandles(symbol, period), source: "Naver Finance", effectivePeriod: period === "minute" ? "day" : period, delayed: period === "minute" };
+  } catch {
+    const yahoo = await yahooCandles(symbol, period === "minute" ? "day" : period);
+    return { ...yahoo, source: "Yahoo Finance", effectivePeriod: period === "minute" ? "day" : period, delayed: period === "minute" };
+  }
 }
 
 function normalizedClose(candles: Candle[]) {
@@ -150,101 +231,166 @@ function normalizedClose(candles: Candle[]) {
   return candles.map((item) => ({ timestamp: item.timestamp, value: Number((item.close / base * 100).toFixed(3)) }));
 }
 
-async function getSnapshot() {
-  const symbols = [...new Set(Object.values(adrPairs).flatMap((pair) => [pair.krSymbol, pair.globalSymbol]))];
-  const [priceEnvelope, fxEnvelope, indicatorEnvelope] = await Promise.all([
-    tossGet<{ result: Price[] }>(`/api/v1/prices?symbols=${symbols.join(",")}`),
-    tossGet<{ result: { rate: string; midRate: string; rateChangeType?: string; validFrom: string } }>("/api/v1/exchange-rate?baseCurrency=USD&quoteCurrency=KRW"),
-    tossGet<{ result: Array<{ symbol: string; timestamp: string; lastPrice: string }> }>("/api/v1/market-indicators/prices?symbols=KOSPI,KOSDAQ"),
+async function latestIndex(symbol: "KOSPI" | "KOSDAQ") {
+  const prices = await providerGet<NaverPrice[]>(`${NAVER_MOBILE}/index/${symbol}/price?pageSize=1&page=1`);
+  return prices[0];
+}
+
+async function latestExchange(code: "FX_USDKRW" | "FX_JPYKRW") {
+  const prices = await providerGet<NaverPrice[]>(`${NAVER_API}/marketindex/exchange/${code}/prices?page=1&pageSize=1`);
+  return prices[0];
+}
+
+async function yahooQuote(symbol: string) {
+  try {
+    const result = await yahooRaw(symbol, "minute");
+    const value = result.meta?.regularMarketPrice ?? null;
+    const previous = result.meta?.previousClose ?? result.meta?.chartPreviousClose ?? null;
+    return { value, changeRate: value != null && previous ? (value / previous - 1) * 100 : null, timestamp: result.meta?.regularMarketTime ? new Date(result.meta.regularMarketTime * 1000).toISOString() : null };
+  } catch { return { value: null, changeRate: null, timestamp: null }; }
+}
+
+async function buildSnapshot() {
+  const [kospiResult, kosdaqResult, usdResult, jpyResult, majorsResult, es, nq, ks200, ...pairResults] = await Promise.all([
+    latestIndex("KOSPI").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+    latestIndex("KOSDAQ").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+    latestExchange("FX_USDKRW").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+    latestExchange("FX_JPYKRW").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+    providerGet<{ majors?: NaverMajor[] }>(`${NAVER_API}/marketindex/majors/part1`).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+    yahooQuote("ES=F"), yahooQuote("NQ=F"), yahooQuote("^KS200"),
+    ...Object.values(adrPairs).flatMap((pair) => [
+      naverBasic(pair.krSymbol).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+      naverBasic(pair.globalSymbol).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
+    ]),
   ]);
-  const prices = Object.fromEntries(priceEnvelope.result.map((price) => [price.symbol, price]));
-  const fx = Number(fxEnvelope.result.midRate || fxEnvelope.result.rate);
-  const pairs = Object.entries(adrPairs).map(([id, pair]) => {
-    const kr = Number(prices[pair.krSymbol]?.lastPrice);
-    const global = Number(prices[pair.globalSymbol]?.lastPrice);
-    const converted = global * fx / pair.underlyingPerDr;
-    return { id, ...pair, krPrice: kr, globalPrice: global, convertedPrice: converted, gap: kr && converted ? (converted / kr - 1) * 100 : null, timestamp: prices[pair.globalSymbol]?.timestamp ?? prices[pair.krSymbol]?.timestamp };
+
+  const majorList = majorsResult.ok ? majorsResult.value.majors ?? [] : [];
+  const majorUsd = majorList.find((item) => item.reutersCode === "FX_USDKRW");
+  const wti = majorList.find((item) => item.reutersCode === "CLcv1");
+  const fxValue = parseNumber(majorUsd?.closePrice) ?? (usdResult.ok ? parseNumber(usdResult.value.closePrice) : null);
+  const pairs = Object.entries(adrPairs).map(([id, pair], index) => {
+    const krResult = pairResults[index * 2]; const globalResult = pairResults[index * 2 + 1];
+    const krPrice = krResult?.ok ? parseNumber(krResult.value.closePrice) : null;
+    const globalPrice = globalResult?.ok ? parseNumber(globalResult.value.closePrice) : null;
+    const convertedPrice = globalPrice != null && fxValue != null ? globalPrice * fxValue / pair.underlyingPerDr : null;
+    return { id, ...pair, krPrice, globalPrice, convertedPrice, gap: krPrice && convertedPrice ? (convertedPrice / krPrice - 1) * 100 : null, timestamp: globalResult?.ok ? globalResult.value.localTradedAt : krResult?.ok ? krResult.value.localTradedAt : null, source: "Naver Finance" };
   });
+  const market = (symbol: string, label: string, value: number | null, changeRate: number | null, timestamp: string | null | undefined, source: string, delay: string) => ({ symbol, label, value, changeRate, timestamp, source, delay });
+  const markets = [
+    market("KOSPI", "코스피", kospiResult.ok ? parseNumber(kospiResult.value.closePrice) : null, kospiResult.ok ? parseNumber(kospiResult.value.fluctuationsRatio) : null, kospiResult.ok ? kospiResult.value.localTradedAt : null, "Naver Finance", "장중 실시간"),
+    market("KOSDAQ", "코스닥", kosdaqResult.ok ? parseNumber(kosdaqResult.value.closePrice) : null, kosdaqResult.ok ? parseNumber(kosdaqResult.value.fluctuationsRatio) : null, kosdaqResult.ok ? kosdaqResult.value.localTradedAt : null, "Naver Finance", "장중 실시간"),
+    market("USDKRW", "원/달러", fxValue, parseNumber(majorUsd?.fluctuationsRatio) ?? (usdResult.ok ? parseNumber(usdResult.value.fluctuationsRatio) : null), majorUsd?.localTradedAt ?? (usdResult.ok ? usdResult.value.localTradedAt : null), "Naver Finance", "은행 고시"),
+    market("JPYKRW", "원/엔(100엔)", jpyResult.ok ? parseNumber(jpyResult.value.closePrice) : null, jpyResult.ok ? parseNumber(jpyResult.value.fluctuationsRatio) : null, jpyResult.ok ? jpyResult.value.localTradedAt : null, "Naver Finance", "은행 고시"),
+    market("WTI", "WTI 국제유가", parseNumber(wti?.closePrice), parseNumber(wti?.fluctuationsRatio), wti?.localTradedAt, "Naver Finance", wti?.delayTimeName ?? "10분 지연"),
+    market("ES", "미국 S&P 야간선물", es.value, es.changeRate, es.timestamp, "Yahoo Finance", "거래소별 지연"),
+    market("NQ", "미국 나스닥 야간선물", nq.value, nq.changeRate, nq.timestamp, "Yahoo Finance", "거래소별 지연"),
+    market("KS200", "코스피200 야간 참고", ks200.value, ks200.changeRate, ks200.timestamp, "Yahoo Finance", "지연 지수·선물 대용"),
+  ];
   return {
-    status: "live", source: "Toss Securities Open API", fetchedAt: new Date().toISOString(), pollIntervalMs: 30000,
-    fx: { symbol: "USDKRW", label: "원/달러", value: fx, timestamp: fxEnvelope.result.validFrom, changeType: fxEnvelope.result.rateChangeType ?? null },
-    indicators: indicatorEnvelope.result.map((item) => ({ symbol: item.symbol, label: item.symbol === "KOSPI" ? "코스피" : "코스닥", value: Number(item.lastPrice), timestamp: item.timestamp })),
-    pairs,
+    status: "live", source: "Naver Finance + Yahoo Finance", providerMode: "public-market-fallback", fetchedAt: new Date().toISOString(), pollIntervalMs: 30000,
+    fx: { symbol: "USDKRW", label: "원/달러", value: fxValue, timestamp: majorUsd?.localTradedAt ?? (usdResult.ok ? usdResult.value.localTradedAt : null) },
+    indicators: markets.slice(0, 2), markets, pairs,
+    privacy: "public_market_data_only",
   };
+}
+
+async function getSnapshot() {
+  if (snapshotCache && snapshotCache.expiresAt > Date.now()) return snapshotCache.value;
+  const value = await buildSnapshot();
+  snapshotCache = { value, expiresAt: Date.now() + 20_000 };
+  return value;
 }
 
 async function getPairChart(pairId: PairId, period: string) {
   const pair = adrPairs[pairId];
-  const [krCandles, globalCandles] = await Promise.all([getCandles(pair.krSymbol, period), getCandles(pair.globalSymbol, period)]);
-  return { status: "live", kind: "pair", pairId, period, krSeries: normalizedClose(krCandles), globalSeries: normalizedClose(globalCandles), fetchedAt: new Date().toISOString() };
+  const [kr, global] = await Promise.all([stockCandles(pair.krSymbol, period), stockCandles(pair.globalSymbol, period)]);
+  return { status: "live", kind: "pair", pairId, period, effectivePeriod: kr.effectivePeriod === "minute" && global.effectivePeriod === "minute" ? "minute" : period === "minute" ? "day" : period, source: `${kr.source} + ${global.source}`, delayed: kr.delayed || global.delayed, krSeries: normalizedClose(kr.candles), globalSeries: normalizedClose(global.candles), fetchedAt: new Date().toISOString() };
 }
 
 async function getStock(symbolValue: string, period: string) {
   const symbol = validateSymbol(symbolValue);
-  const [stockEnvelope, priceEnvelope, candles] = await Promise.all([
-    tossGet<{ result: StockInfo[] }>(`/api/v1/stocks?symbols=${encodeURIComponent(symbol)}`),
-    tossGet<{ result: Price[] }>(`/api/v1/prices?symbols=${encodeURIComponent(symbol)}`),
-    getCandles(symbol, period),
-  ]);
-  const stock = stockEnvelope.result[0];
-  const price = priceEnvelope.result[0];
-  if (!stock || !price) throw new MarketApiError(404, "stock_not_found", "토스증권에서 지원하는 종목을 찾지 못했습니다.");
-  return { status: "live", kind: "stock", period, stock, price: { ...price, lastPrice: Number(price.lastPrice) }, candles, fetchedAt: new Date().toISOString() };
+  const [basic, chart] = await Promise.all([naverBasic(symbol), stockCandles(symbol, period)]);
+  const info = Object.fromEntries((basic.stockItemTotalInfos ?? []).map((item) => [item.key, item.value]));
+  const currency = basic.currencyType?.code === "USD" || !/^\d{6}$/.test(symbol) ? "USD" as const : "KRW" as const;
+  const lastPrice = parseNumber(basic.closePrice);
+  if (lastPrice == null) throw new MarketApiError(404, "stock_not_found", "공개 시세에서 종목을 찾지 못했습니다.");
+  return {
+    status: "live", kind: "stock", period, effectivePeriod: chart.effectivePeriod, delayed: chart.delayed, source: `${chart.source} · Naver Finance quote`,
+    stock: { symbol: basic.symbolCode ?? symbol, name: basic.stockName ?? symbol, englishName: basic.stockNameEng ?? basic.stockName ?? symbol, market: basic.stockExchangeType?.name ?? basic.stockExchangeType?.nameKor ?? marketOf(symbol), currency, securityType: info["상품유형"] ?? "주식", status: "ACTIVE", sharesOutstanding: info["상장주식수"]?.replace(/[^0-9]/g, "") || null, listDate: info["상장일"] ?? null },
+    price: { symbol, lastPrice, currency, timestamp: basic.localTradedAt ?? new Date().toISOString(), changeRate: parseNumber(basic.fluctuationsRatio), delay: basic.delayTimeName ?? null },
+    candles: chart.candles, fetchedAt: new Date().toISOString(),
+  };
 }
 
 async function getIndicator(symbolValue: string, period: string) {
   const symbol = symbolValue === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
-  const config = periodConfig(period);
-  const query = new URLSearchParams({ interval: config.interval, count: String(config.count) });
-  const envelope = await tossGet<{ result: { candles: RawCandle[] } }>(`/api/v1/market-indicators/${symbol}/candles?${query}`);
-  return { status: "live", kind: "indicator", symbol, period, candles: normalizeCandles(envelope.result.candles, config.group), fetchedAt: new Date().toISOString() };
+  try {
+    const yahoo = await yahooCandles(symbol === "KOSPI" ? "^KS11" : "^KQ11", period);
+    return { status: "live", kind: "indicator", symbol, period, effectivePeriod: period, source: "Yahoo Finance", delayed: false, candles: yahoo.candles, fetchedAt: new Date().toISOString() };
+  } catch {
+    const prices = await providerGet<NaverPrice[]>(`${NAVER_MOBILE}/index/${symbol}/price?pageSize=180&page=1`);
+    const candles = prices.map((item) => ({ timestamp: dateFromNaver(item.localTradedAt), open: parseNumber(item.openPrice) ?? 0, high: parseNumber(item.highPrice) ?? 0, low: parseNumber(item.lowPrice) ?? 0, close: parseNumber(item.closePrice) ?? 0, volume: 0 })).filter((item) => item.close > 0);
+    return { status: "live", kind: "indicator", symbol, period, effectivePeriod: period === "minute" ? "day" : period, source: "Naver Finance", delayed: period === "minute", candles: aggregateCandles(candles, periodGroup(period)), fetchedAt: new Date().toISOString() };
+  }
+}
+
+const marketSymbols: Record<string, { yahoo: string; multiplier?: number }> = {
+  KOSPI: { yahoo: "^KS11" }, KOSDAQ: { yahoo: "^KQ11" }, USDKRW: { yahoo: "KRW=X" }, JPYKRW: { yahoo: "JPYKRW=X", multiplier: 100 },
+  WTI: { yahoo: "CL=F" }, ES: { yahoo: "ES=F" }, NQ: { yahoo: "NQ=F" }, KS200: { yahoo: "^KS200" },
+};
+
+async function getMarketChart(symbolValue: string, period: string) {
+  const symbol = symbolValue.toUpperCase(); const config = marketSymbols[symbol];
+  if (!config) throw new MarketApiError(404, "market_not_found", "지원하지 않는 시장 지표입니다.");
+  const result = await yahooRaw(config.yahoo, period);
+  const candles = candlesFromYahoo(result, periodGroup(period), config.multiplier ?? 1);
+  if (!candles.length) throw new MarketApiError(502, "chart_not_found", "시장 차트를 불러오지 못했습니다.");
+  return { status: "live", kind: "market", symbol, period, effectivePeriod: period, source: "Yahoo Finance", delayed: false, candles, fetchedAt: new Date().toISOString() };
 }
 
 async function yahooCandidates(query: string) {
   try {
-    const url = `${YAHOO_SEARCH_BASE}?q=${encodeURIComponent(query)}&quotesCount=8&newsCount=0`;
-    const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" }, signal: AbortSignal.timeout(3500) });
-    if (!response.ok) return [];
-    const body = await response.json() as { quotes?: Array<{ symbol?: string; shortname?: string; longname?: string; exchange?: string; quoteType?: string }> };
+    const body = await providerGet<{ quotes?: Array<{ symbol?: string; shortname?: string; longname?: string; exchange?: string; quoteType?: string }> }>(`${YAHOO_SEARCH}?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`, 4000);
     return (body.quotes ?? []).flatMap((item) => {
       if (!item.symbol || !["EQUITY", "ETF"].includes(item.quoteType ?? "")) return [];
       let symbol = item.symbol.toUpperCase();
       if (symbol.endsWith(".KS") || symbol.endsWith(".KQ")) symbol = symbol.slice(0, -3);
       if (!/^[A-Z0-9.-]{1,16}$/.test(symbol)) return [];
-      return [{ symbol, name: item.shortname ?? item.longname ?? symbol, englishName: item.longname ?? item.shortname ?? symbol, market: item.exchange ?? "GLOBAL", provider: "Yahoo Search" }];
+      return [{ symbol, name: item.shortname ?? item.longname ?? symbol, englishName: item.longname ?? item.shortname ?? symbol, market: item.exchange ?? "GLOBAL", provider: "Yahoo Finance search" }];
     });
   } catch { return []; }
 }
 
 async function search(queryValue: string) {
   const query = queryValue.trim();
-  if (query.length < 1) return { status: "live", results: [] };
+  if (!query) return { status: "live", results: [] };
   const lower = query.toLowerCase();
   const local = directory.filter(([symbol, name, englishName]) => `${symbol} ${name} ${englishName}`.toLowerCase().includes(lower)).map(([symbol, name, englishName, market]) => ({ symbol, name, englishName, market, provider: "DUALIST directory" }));
   const remote = query.length >= 2 ? await yahooCandidates(query) : [];
-  const direct = /^[A-Za-z0-9.-]{1,16}$/.test(query) ? [{ symbol: query.toUpperCase(), name: query.toUpperCase(), englishName: "종목코드 직접 조회", market: "KRX / US", provider: "Direct" }] : [];
-  const unique = new Map<string, (typeof local)[number]>();
+  const looksLikeTicker = /^\d{6}$/.test(query) || (/^[A-Z][A-Z0-9.-]{0,7}$/.test(query) && query === query.toUpperCase());
+  const direct = looksLikeTicker ? [{ symbol: validateSymbol(query), name: query.toUpperCase(), englishName: "종목코드 직접 조회", market: "KRX / US", provider: "Direct lookup" }] : [];
+  const unique = new Map<string, SearchItem>();
   [...direct, ...local, ...remote].forEach((item) => { if (!unique.has(item.symbol)) unique.set(item.symbol, item); });
-  return { status: "live", query, results: [...unique.values()].slice(0, 12) };
+  return { status: "live", query, results: [...unique.values()].slice(0, 14) };
 }
 
 export async function GET(request: Request) {
   try {
-    const url = new URL(request.url);
-    const mode = url.searchParams.get("mode") ?? "snapshot";
-    const period = url.searchParams.get("period") ?? "day";
+    const url = new URL(request.url); const mode = url.searchParams.get("mode") ?? "snapshot"; const period = url.searchParams.get("period") ?? "day";
+    if (!["minute", "day", "week", "month"].includes(period)) throw new MarketApiError(400, "invalid_period", "지원하지 않는 차트 주기입니다.");
     if (mode === "pair-chart") {
       const pair = url.searchParams.get("pair") as PairId | null;
-      if (!pair || !(pair in adrPairs)) return json({ status: "error", code: "unsupported_pair" }, 404);
+      if (!pair || !(pair in adrPairs)) throw new MarketApiError(404, "unsupported_pair", "지원하지 않는 ADR 페어입니다.");
       return json(await getPairChart(pair, period));
     }
     if (mode === "stock") return json(await getStock(url.searchParams.get("symbol") ?? "", period));
     if (mode === "indicator") return json(await getIndicator(url.searchParams.get("symbol") ?? "KOSPI", period));
+    if (mode === "market-chart") return json(await getMarketChart(url.searchParams.get("symbol") ?? "", period));
     if (mode === "search") return json(await search(url.searchParams.get("q") ?? ""));
     return json(await getSnapshot());
   } catch (error) {
     if (error instanceof MarketApiError) return json({ status: "error", code: error.code, message: error.message }, error.status >= 400 && error.status < 600 ? error.status : 502);
     const code = error instanceof Error && error.name === "TimeoutError" ? "upstream_timeout" : "upstream_unavailable";
-    return json({ status: "error", code, message: "공개 시장 데이터 서버에 연결하지 못했습니다." }, 502);
+    return json({ status: "error", code, message: "공개 시장 데이터 공급자에 연결하지 못했습니다. 잠시 후 자동으로 재시도합니다." }, 502);
   }
 }

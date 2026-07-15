@@ -89,9 +89,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--green); out
 .market-card:hover { transform: translateY(-2px); border-color: var(--line-hot); background: rgba(7,22,12,.96); }
 .market-card.toss { padding: 20px; display: flex; flex-direction: column; }
 .card-source { align-self: flex-start; color: var(--green); border: 1px solid rgba(57,255,120,.32); padding: 3px 6px; font: 9px var(--font-geist-mono), monospace; letter-spacing: .08em; }
-.market-card.toss > small { margin-top: auto; color: var(--muted); font-size: 13px; }
+.market-card.toss > small { margin-top: auto; color: var(--muted); font-size: 15px; }
 .market-card.toss > strong { margin: 4px 0 8px; font: 620 clamp(24px, 2.1vw, 34px) var(--font-geist-mono), monospace; letter-spacing: -.045em; }
-.market-card.toss > em { color: var(--green); font: 10px var(--font-geist-mono), monospace; font-style: normal; }
+.market-card.toss > em { color: var(--green); font: 11px var(--font-geist-mono), monospace; font-style: normal; }
+.market-card.toss > em.negative { color: var(--red); }
+.market-card.skeleton { cursor: wait; opacity: .72; }
 .market-card.external { padding: 0; }
 .external-open { position: absolute; inset: 0; z-index: 3; border: 0; background: transparent; cursor: pointer; }
 .market-card.external .external-label { position: absolute; z-index: 2; left: 14px; top: 12px; display: flex; flex-direction: column; gap: 3px; color: var(--text); font-size: 13px; font-weight: 700; pointer-events: none; }
