@@ -16,7 +16,8 @@ const adrPairs = {
 } as const;
 
 const directory = [
-  ["005930", "삼성전자", "Samsung Electronics", "KOSPI"], ["000660", "SK하이닉스", "SK hynix", "KOSPI"],
+  ["005930", "삼성전자", "Samsung Electronics", "KOSPI"], ["009150", "삼성전기", "Samsung Electro-Mechanics", "KOSPI"],
+  ["000660", "SK하이닉스", "SK hynix", "KOSPI"],
   ["373220", "LG에너지솔루션", "LG Energy Solution", "KOSPI"], ["207940", "삼성바이오로직스", "Samsung Biologics", "KOSPI"],
   ["005380", "현대차", "Hyundai Motor", "KOSPI"], ["000270", "기아", "Kia", "KOSPI"],
   ["005490", "POSCO홀딩스", "POSCO Holdings", "KOSPI"], ["035420", "NAVER", "NAVER", "KOSPI"],
@@ -33,11 +34,14 @@ const directory = [
   ["AMZN", "아마존", "Amazon", "NASDAQ"], ["META", "메타", "Meta Platforms", "NASDAQ"],
   ["TSLA", "테슬라", "Tesla", "NASDAQ"], ["AVGO", "브로드컴", "Broadcom", "NASDAQ"],
   ["NFLX", "넷플릭스", "Netflix", "NASDAQ"], ["AMD", "AMD", "Advanced Micro Devices", "NASDAQ"],
+  ["MU", "마이크론", "Micron Technology", "NASDAQ"], ["SNDK", "샌디스크", "SanDisk", "NASDAQ"],
+  ["SPCX", "스페이스X", "SpaceX", "NASDAQ"],
   ["SKHY", "SK하이닉스 ADR", "SK hynix ADR", "NASDAQ"], ["PKX", "POSCO ADR", "POSCO Holdings ADR", "NYSE"],
   ["KB", "KB금융 ADR", "KB Financial ADR", "NYSE"], ["SHG", "신한지주 ADR", "Shinhan Financial ADR", "NYSE"],
 ] as const;
 
 type PairId = keyof typeof adrPairs;
+type MinuteInterval = 1 | 5 | 10 | 30 | 60;
 type Candle = { timestamp: string; open: number; high: number; low: number; close: number; volume: number };
 type NaverBasic = {
   stockName?: string; stockNameEng?: string; symbolCode?: string; reutersCode?: string; closePrice?: string;
@@ -147,6 +151,29 @@ async function naverBasic(symbol: string): Promise<NaverBasic> {
   throw lastError ?? new MarketApiError(404, "stock_not_found", "종목을 찾지 못했습니다.");
 }
 
+async function publicBasic(symbol: string) {
+  try { return { basic: await naverBasic(symbol), source: "Naver Finance" }; }
+  catch {
+    const result = await yahooRaw(yahooSymbols(symbol)[0], "minute", 1);
+    const meta = result.meta;
+    if (meta?.regularMarketPrice == null) throw new MarketApiError(404, "stock_not_found", "공개 시세에서 종목을 찾지 못했습니다.");
+    return {
+      source: "Yahoo Finance",
+      basic: {
+        symbolCode: symbol,
+        stockName: directory.find(([item]) => item === symbol)?.[1] ?? meta.shortName ?? meta.longName ?? symbol,
+        stockNameEng: meta.longName ?? meta.shortName ?? symbol,
+        closePrice: String(meta.regularMarketPrice),
+        fluctuationsRatio: meta.previousClose ? String((meta.regularMarketPrice / meta.previousClose - 1) * 100) : undefined,
+        localTradedAt: meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : new Date().toISOString(),
+        delayTimeName: "거래소 정책에 따라 지연",
+        stockExchangeType: { name: meta.fullExchangeName ?? meta.exchangeName ?? marketOf(symbol) },
+        currencyType: { code: meta.currency ?? (/^\d{6}$/.test(symbol) ? "KRW" : "USD") },
+      } satisfies NaverBasic,
+    };
+  }
+}
+
 async function naverCandles(symbol: string, period: string) {
   const group = periodGroup(period);
   if (/^\d{6}$/.test(symbol)) {
@@ -169,13 +196,18 @@ function yahooSymbols(symbol: string) {
   return marketOf(symbol) === "KOSDAQ" ? [`${symbol}.KQ`, `${symbol}.KS`] : [`${symbol}.KS`, `${symbol}.KQ`];
 }
 
-function yahooConfig(period: string) {
-  if (period === "minute") return { interval: "1m", range: "1d" };
+function yahooConfig(period: string, minuteInterval: MinuteInterval) {
+  if (period === "minute") {
+    if (minuteInterval === 1) return { interval: "1m", range: "1d" };
+    if (minuteInterval === 5 || minuteInterval === 10) return { interval: "5m", range: "5d" };
+    if (minuteInterval === 30) return { interval: "30m", range: "1mo" };
+    return { interval: "60m", range: "3mo" };
+  }
   return { interval: "1d", range: period === "month" ? "10y" : period === "week" ? "5y" : "1y" };
 }
 
-async function yahooRaw(symbol: string, period: string): Promise<YahooResult> {
-  const { interval, range } = yahooConfig(period);
+async function yahooRaw(symbol: string, period: string, minuteInterval: MinuteInterval = 1): Promise<YahooResult> {
+  const { interval, range } = yahooConfig(period, minuteInterval);
   let lastError: unknown;
   for (const base of YAHOO_CHARTS) {
     try {
@@ -200,27 +232,43 @@ function candlesFromYahoo(result: YahooResult, group: "none" | "week" | "month",
   return aggregateCandles(candles, group);
 }
 
-async function yahooCandles(symbol: string, period: string) {
+function aggregateMinuteCandles(candles: Candle[], minutes: MinuteInterval) {
+  if (minutes === 1) return candles;
+  const width = minutes * 60_000;
+  const groups = new Map<number, Candle>();
+  for (const candle of [...candles].sort((a, b) => a.timestamp.localeCompare(b.timestamp))) {
+    const stamp = new Date(candle.timestamp).getTime();
+    if (!Number.isFinite(stamp)) continue;
+    const key = Math.floor(stamp / width) * width;
+    const current = groups.get(key);
+    if (!current) groups.set(key, { ...candle, timestamp: new Date(key).toISOString() });
+    else groups.set(key, { ...current, high: Math.max(current.high, candle.high), low: Math.min(current.low, candle.low), close: candle.close, volume: current.volume + candle.volume });
+  }
+  return [...groups.values()];
+}
+
+async function yahooCandles(symbol: string, period: string, minuteInterval: MinuteInterval = 1) {
   let lastError: unknown;
   for (const candidate of yahooSymbols(symbol)) {
     try {
-      const result = await yahooRaw(candidate, period);
-      const candles = candlesFromYahoo(result, periodGroup(period));
+      const result = await yahooRaw(candidate, period, minuteInterval);
+      const rawCandles = candlesFromYahoo(result, periodGroup(period));
+      const candles = period === "minute" ? aggregateMinuteCandles(rawCandles, minuteInterval) : rawCandles;
       if (candles.length) return { candles, meta: result.meta, resolvedSymbol: candidate };
     } catch (error) { lastError = error; }
   }
   throw lastError ?? new MarketApiError(404, "chart_not_found", "차트 데이터를 찾지 못했습니다.");
 }
 
-async function stockCandles(symbol: string, period: string) {
+async function stockCandles(symbol: string, period: string, minuteInterval: MinuteInterval) {
   if (period === "minute") {
-    try { return { ...(await yahooCandles(symbol, period)), source: "Yahoo Finance", effectivePeriod: "minute", delayed: false }; }
+    try { return { ...(await yahooCandles(symbol, period, minuteInterval)), source: "Yahoo Finance", effectivePeriod: "minute", delayed: false }; }
     catch { /* daily fallback below */ }
   }
   try {
     return { candles: await naverCandles(symbol, period), source: "Naver Finance", effectivePeriod: period === "minute" ? "day" : period, delayed: period === "minute" };
   } catch {
-    const yahoo = await yahooCandles(symbol, period === "minute" ? "day" : period);
+    const yahoo = await yahooCandles(symbol, period === "minute" ? "day" : period, minuteInterval);
     return { ...yahoo, source: "Yahoo Finance", effectivePeriod: period === "minute" ? "day" : period, delayed: period === "minute" };
   }
 }
@@ -304,7 +352,7 @@ async function buildSnapshot() {
     market("WTI", "WTI 국제유가", parseNumber(wti?.closePrice), parseNumber(wti?.fluctuationsRatio), wti?.localTradedAt, "Naver Finance", wti?.delayTimeName ?? "10분 지연"),
     market("ES", "미국 S&P 야간선물", es.value, es.changeRate, es.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NQ", "미국 나스닥 야간선물", nq.value, nq.changeRate, nq.timestamp, "Yahoo Finance", "거래소별 지연"),
-    market("KS200", "코스피200 야간 참고", ks200.value, ks200.changeRate, ks200.timestamp, "Yahoo Finance", "지연 지수·선물 대용"),
+    market("KS200", "코스피200 야간선물 모니터", ks200.value, ks200.changeRate, ks200.timestamp, "Yahoo Finance", "KOSPI200 지수 참고 · 선물 피드 미연결"),
     market("SP500", "S&P 500", sp500.value, sp500.changeRate, sp500.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NASDAQ", "나스닥 종합", nasdaq.value, nasdaq.changeRate, nasdaq.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("DOW", "다우존스", dow.value, dow.changeRate, dow.timestamp, "Yahoo Finance", "거래소별 지연"),
@@ -328,33 +376,34 @@ async function getSnapshot() {
   return value;
 }
 
-async function getPairChart(pairId: PairId, period: string) {
+async function getPairChart(pairId: PairId, period: string, minuteInterval: MinuteInterval) {
   const pair = adrPairs[pairId];
-  const [kr, global] = await Promise.all([stockCandles(pair.krSymbol, period), stockCandles(pair.globalSymbol, period)]);
+  const [kr, global] = await Promise.all([stockCandles(pair.krSymbol, period, minuteInterval), stockCandles(pair.globalSymbol, period, minuteInterval)]);
   const aligned = alignPairCandles(kr.candles, global.candles, period);
-  return { status: "live", kind: "pair", pairId, period, effectivePeriod: kr.effectivePeriod === "minute" && global.effectivePeriod === "minute" ? "minute" : period === "minute" ? "day" : period, comparisonMode: aligned.comparisonMode, source: `${kr.source} + ${global.source}`, delayed: kr.delayed || global.delayed, krSeries: normalizedClose(aligned.kr), globalSeries: normalizedClose(aligned.global), fetchedAt: new Date().toISOString() };
+  return { status: "live", kind: "pair", pairId, period, minuteInterval, effectivePeriod: kr.effectivePeriod === "minute" && global.effectivePeriod === "minute" ? "minute" : period === "minute" ? "day" : period, comparisonMode: aligned.comparisonMode, source: `${kr.source} + ${global.source}`, delayed: kr.delayed || global.delayed, krSeries: normalizedClose(aligned.kr), globalSeries: normalizedClose(aligned.global), fetchedAt: new Date().toISOString() };
 }
 
-async function getStock(symbolValue: string, period: string) {
+async function getStock(symbolValue: string, period: string, minuteInterval: MinuteInterval) {
   const symbol = validateSymbol(symbolValue);
-  const [basic, chart] = await Promise.all([naverBasic(symbol), stockCandles(symbol, period)]);
+  const [quote, chart] = await Promise.all([publicBasic(symbol), stockCandles(symbol, period, minuteInterval)]);
+  const basic = quote.basic;
   const info = Object.fromEntries((basic.stockItemTotalInfos ?? []).map((item) => [item.key, item.value]));
   const currency = basic.currencyType?.code === "USD" || !/^\d{6}$/.test(symbol) ? "USD" as const : "KRW" as const;
   const lastPrice = parseNumber(basic.closePrice);
   if (lastPrice == null) throw new MarketApiError(404, "stock_not_found", "공개 시세에서 종목을 찾지 못했습니다.");
   return {
-    status: "live", kind: "stock", period, effectivePeriod: chart.effectivePeriod, delayed: chart.delayed, source: `${chart.source} · Naver Finance quote`,
+    status: "live", kind: "stock", period, minuteInterval, effectivePeriod: chart.effectivePeriod, delayed: chart.delayed, source: `${chart.source} · ${quote.source} quote`,
     stock: { symbol: basic.symbolCode ?? symbol, name: basic.stockName ?? symbol, englishName: basic.stockNameEng ?? basic.stockName ?? symbol, market: basic.stockExchangeType?.name ?? basic.stockExchangeType?.nameKor ?? marketOf(symbol), currency, securityType: info["상품유형"] ?? "주식", status: "ACTIVE", sharesOutstanding: info["상장주식수"]?.replace(/[^0-9]/g, "") || null, listDate: info["상장일"] ?? null },
     price: { symbol, lastPrice, currency, timestamp: basic.localTradedAt ?? new Date().toISOString(), changeRate: parseNumber(basic.fluctuationsRatio), delay: basic.delayTimeName ?? null },
     candles: chart.candles, fetchedAt: new Date().toISOString(),
   };
 }
 
-async function getIndicator(symbolValue: string, period: string) {
+async function getIndicator(symbolValue: string, period: string, minuteInterval: MinuteInterval) {
   const symbol = symbolValue === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
   try {
-    const yahoo = await yahooCandles(symbol === "KOSPI" ? "^KS11" : "^KQ11", period);
-    return { status: "live", kind: "indicator", symbol, period, effectivePeriod: period, source: "Yahoo Finance", delayed: false, candles: yahoo.candles, fetchedAt: new Date().toISOString() };
+    const yahoo = await yahooCandles(symbol === "KOSPI" ? "^KS11" : "^KQ11", period, minuteInterval);
+    return { status: "live", kind: "indicator", symbol, period, minuteInterval, effectivePeriod: period, source: "Yahoo Finance", delayed: false, candles: yahoo.candles, fetchedAt: new Date().toISOString() };
   } catch {
     const prices = await providerGet<NaverPrice[]>(`${NAVER_MOBILE}/index/${symbol}/price?pageSize=180&page=1`);
     const candles = prices.map((item) => ({ timestamp: dateFromNaver(item.localTradedAt), open: parseNumber(item.openPrice) ?? 0, high: parseNumber(item.highPrice) ?? 0, low: parseNumber(item.lowPrice) ?? 0, close: parseNumber(item.closePrice) ?? 0, volume: 0 })).filter((item) => item.close > 0);
@@ -369,13 +418,14 @@ const marketSymbols: Record<string, { yahoo: string; multiplier?: number }> = {
   HANGSENG: { yahoo: "^HSI" }, VIX: { yahoo: "^VIX" }, GOLD: { yahoo: "GC=F" },
 };
 
-async function getMarketChart(symbolValue: string, period: string) {
+async function getMarketChart(symbolValue: string, period: string, minuteInterval: MinuteInterval) {
   const symbol = symbolValue.toUpperCase(); const config = marketSymbols[symbol];
   if (!config) throw new MarketApiError(404, "market_not_found", "지원하지 않는 시장 지표입니다.");
-  const result = await yahooRaw(config.yahoo, period);
-  const candles = candlesFromYahoo(result, periodGroup(period), config.multiplier ?? 1);
+  const result = await yahooRaw(config.yahoo, period, minuteInterval);
+  const rawCandles = candlesFromYahoo(result, periodGroup(period), config.multiplier ?? 1);
+  const candles = period === "minute" ? aggregateMinuteCandles(rawCandles, minuteInterval) : rawCandles;
   if (!candles.length) throw new MarketApiError(502, "chart_not_found", "시장 차트를 불러오지 못했습니다.");
-  return { status: "live", kind: "market", symbol, period, effectivePeriod: period, source: "Yahoo Finance", delayed: false, candles, fetchedAt: new Date().toISOString() };
+  return { status: "live", kind: "market", symbol, period, minuteInterval, effectivePeriod: period, source: "Yahoo Finance", delayed: symbol === "KS200", candles, fetchedAt: new Date().toISOString() };
 }
 
 async function yahooCandidates(query: string) {
@@ -407,15 +457,18 @@ async function search(queryValue: string) {
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url); const mode = url.searchParams.get("mode") ?? "snapshot"; const period = url.searchParams.get("period") ?? "day";
+    const intervalValue = Number(url.searchParams.get("interval") ?? "1");
+    if (![1, 5, 10, 30, 60].includes(intervalValue)) throw new MarketApiError(400, "invalid_interval", "지원하지 않는 분봉 간격입니다.");
+    const minuteInterval = intervalValue as MinuteInterval;
     if (!["minute", "day", "week", "month"].includes(period)) throw new MarketApiError(400, "invalid_period", "지원하지 않는 차트 주기입니다.");
     if (mode === "pair-chart") {
       const pair = url.searchParams.get("pair") as PairId | null;
       if (!pair || !(pair in adrPairs)) throw new MarketApiError(404, "unsupported_pair", "지원하지 않는 ADR 페어입니다.");
-      return json(await getPairChart(pair, period));
+      return json(await getPairChart(pair, period, minuteInterval));
     }
-    if (mode === "stock") return json(await getStock(url.searchParams.get("symbol") ?? "", period));
-    if (mode === "indicator") return json(await getIndicator(url.searchParams.get("symbol") ?? "KOSPI", period));
-    if (mode === "market-chart") return json(await getMarketChart(url.searchParams.get("symbol") ?? "", period));
+    if (mode === "stock") return json(await getStock(url.searchParams.get("symbol") ?? "", period, minuteInterval));
+    if (mode === "indicator") return json(await getIndicator(url.searchParams.get("symbol") ?? "KOSPI", period, minuteInterval));
+    if (mode === "market-chart") return json(await getMarketChart(url.searchParams.get("symbol") ?? "", period, minuteInterval));
     if (mode === "search") return json(await search(url.searchParams.get("q") ?? ""));
     return json(await getSnapshot());
   } catch (error) {

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { featuredCharts, HomeMarketChart } from "./components/HomeMarketChart";
 import MatrixRain from "./components/MatrixRain";
 
 type MarketMetric = {
@@ -27,7 +28,6 @@ const marketGroups = [
   { id: "asia", index: "03", eyebrow: "ASIA", title: "아시아 시장", symbols: ["NIKKEI", "HANGSENG"] },
   { id: "macro", index: "04", eyebrow: "FX / COMMODITY", title: "환율·원자재", symbols: ["USDKRW", "JPYKRW", "WTI", "GOLD"] },
 ];
-
 function formatNumber(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return "—";
   return new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 }).format(value);
@@ -92,9 +92,8 @@ export default function MarketHome() {
           <div className={`feed-chip ${snapshot ? "live" : "connecting"}`}><i /><span><b>{snapshot ? "PUBLIC LIVE FEED" : "CONNECTING"}</b><small>{message}</small></span></div>
         </header>
 
-        <section className="home-hero">
-          <div className="home-hero-copy"><span>REAL-TIME MARKET MATRIX</span><h2>흩어진 시장 신호를<br />한 화면에서 읽습니다.</h2><p>한국·미국·아시아 지수와 환율·원자재를 30초마다 갱신합니다. 원하는 카드를 누르면 분봉·일봉·주봉·월봉 차트로 바로 이동합니다.</p></div>
-          <Link className="hero-chart-link" href="/charts?market=KOSPI"><small>OPEN TERMINAL</small><strong>실시간 차트 보기</strong><span>↗</span></Link>
+        <section className="home-live-grid" aria-label="주요 실시간 차트">
+          {featuredCharts.map((chart) => <HomeMarketChart key={chart.symbol} chart={chart} metric={marketMap.get(chart.symbol)} />)}
         </section>
 
         <div className="home-market-sections">
