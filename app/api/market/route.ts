@@ -318,13 +318,13 @@ async function yahooQuote(symbol: string) {
 }
 
 async function buildSnapshot() {
-  const [kospiResult, kosdaqResult, usdResult, jpyResult, majorsResult, es, nq, ks200, sp500, nasdaq, dow, nikkei, hangSeng, vix, gold, ...pairResults] = await Promise.all([
+  const [kospiResult, kosdaqResult, usdResult, jpyResult, majorsResult, es, nq, sp500, nasdaq, dow, nikkei, hangSeng, vix, gold, ...pairResults] = await Promise.all([
     latestIndex("KOSPI").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     latestIndex("KOSDAQ").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     latestExchange("FX_USDKRW").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     latestExchange("FX_JPYKRW").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     providerGet<{ majors?: NaverMajor[] }>(`${NAVER_API}/marketindex/majors/part1`).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
-    yahooQuote("ES=F"), yahooQuote("NQ=F"), yahooQuote("^KS200"),
+    yahooQuote("ES=F"), yahooQuote("NQ=F"),
     yahooQuote("^GSPC"), yahooQuote("^IXIC"), yahooQuote("^DJI"), yahooQuote("^N225"), yahooQuote("^HSI"), yahooQuote("^VIX"), yahooQuote("GC=F"),
     ...Object.values(adrPairs).flatMap((pair) => [
       naverBasic(pair.krSymbol).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
@@ -352,7 +352,7 @@ async function buildSnapshot() {
     market("WTI", "WTI 국제유가", parseNumber(wti?.closePrice), parseNumber(wti?.fluctuationsRatio), wti?.localTradedAt, "Naver Finance", wti?.delayTimeName ?? "10분 지연"),
     market("ES", "미국 S&P 야간선물", es.value, es.changeRate, es.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NQ", "미국 나스닥 야간선물", nq.value, nq.changeRate, nq.timestamp, "Yahoo Finance", "거래소별 지연"),
-    market("KS200", "코스피200 야간선물 모니터", ks200.value, ks200.changeRate, ks200.timestamp, "Yahoo Finance", "KOSPI200 지수 참고 · 선물 피드 미연결"),
+    market("KS200", "코스피200 야간선물", null, null, null, "TradingView", "KRX:K2I1! · 차트에서 확인"),
     market("SP500", "S&P 500", sp500.value, sp500.changeRate, sp500.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NASDAQ", "나스닥 종합", nasdaq.value, nasdaq.changeRate, nasdaq.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("DOW", "다우존스", dow.value, dow.changeRate, dow.timestamp, "Yahoo Finance", "거래소별 지연"),
@@ -413,7 +413,7 @@ async function getIndicator(symbolValue: string, period: string, minuteInterval:
 
 const marketSymbols: Record<string, { yahoo: string; multiplier?: number }> = {
   KOSPI: { yahoo: "^KS11" }, KOSDAQ: { yahoo: "^KQ11" }, USDKRW: { yahoo: "KRW=X" }, JPYKRW: { yahoo: "JPYKRW=X", multiplier: 100 },
-  WTI: { yahoo: "CL=F" }, ES: { yahoo: "ES=F" }, NQ: { yahoo: "NQ=F" }, KS200: { yahoo: "^KS200" },
+  WTI: { yahoo: "CL=F" }, ES: { yahoo: "ES=F" }, NQ: { yahoo: "NQ=F" },
   SP500: { yahoo: "^GSPC" }, NASDAQ: { yahoo: "^IXIC" }, DOW: { yahoo: "^DJI" }, NIKKEI: { yahoo: "^N225" },
   HANGSENG: { yahoo: "^HSI" }, VIX: { yahoo: "^VIX" }, GOLD: { yahoo: "GC=F" },
 };

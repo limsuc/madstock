@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import MatrixRain from "./components/MatrixRain";
+import { TradingViewNightFutures } from "./components/TradingViewNightFutures";
 
 type Period = "minute" | "day" | "week" | "month";
 type MinuteInterval = 1 | 5 | 10 | 30 | 60;
@@ -217,7 +218,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
   const [feedStatus, setFeedStatus] = useState<"connecting" | "live" | "credentials_required" | "ip_not_allowed" | "error">("connecting");
   const [feedMessage, setFeedMessage] = useState("공개 시세 서버 연결 중");
   const [selection, setSelection] = useState<Selection>(() => initialSelection(initialMarket));
-  const [period, setPeriod] = useState<Period>("day");
+  const [period, setPeriod] = useState<Period>(() => initialMarket?.toUpperCase() === "KS200" ? "minute" : "day");
   const [minuteInterval, setMinuteInterval] = useState<MinuteInterval>(5);
   const [pairChart, setPairChart] = useState<{ krSeries: PairPoint[]; globalSeries: PairPoint[] } | null>(null);
   const [stockData, setStockData] = useState<StockData | null>(null);
@@ -279,6 +280,14 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
 
   useEffect(() => {
     let active = true;
+    if (selection.kind === "market" && selection.symbol === "KS200") {
+      queueMicrotask(() => {
+        if (!active) return;
+        setPairChart(null); setStockData(null); setIndicatorCandles(null); setChartLoading(false);
+        setChartMeta({ source: "TradingView · KRX:K2I1!", effectivePeriod: period, delayed: false });
+      });
+      return () => { active = false; };
+    }
     queueMicrotask(() => {
       if (!active) return;
       setChartLoading(true); setPairChart(null); setStockData(null); setIndicatorCandles(null); setChartMeta(null);
@@ -316,11 +325,14 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
       : selection.kind === "indicator" ? `${selection.symbol} · PUBLIC MARKET INDICATOR` : `${selection.symbol} · ${selection.note}`;
 
   const openSelection = (next: Selection) => {
+    if (next.kind === "market" && next.symbol === "KS200") { setPeriod("minute"); setMinuteInterval(5); }
     setSelection(next); setSidebarOpen(false); setQuery(""); setResults([]); setSearching(false);
     window.requestAnimationFrame(() => chartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   const primarySymbols = nightMode ? ["KOSPI", "KOSDAQ", "USDKRW", "JPYKRW", "WTI", "ES", "NQ", "KS200"] : ["KOSPI", "KOSDAQ", "USDKRW", "JPYKRW", "WTI"];
   const visibleMarkets = (snapshot?.markets ?? []).filter((item) => primarySymbols.includes(item.symbol));
+  const isNightFutures = selection.kind === "market" && selection.symbol === "KS200";
+  const tradingViewResolution = period === "minute" ? String(minuteInterval) : period === "day" ? "D" : period === "week" ? "W" : "M";
 
   return (
     <div className="terminal-shell">
@@ -359,7 +371,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
           <div className="overview-head"><div><span>00</span><p>{nightMode ? "NIGHT SESSION" : "DAY SESSION"}</p><h2>주요 시장 지표</h2></div><small>{nightMode ? "20:00 이후 · 미국 선물/코스피200 야간 모니터 포함" : "08:00–20:00 · 국내지수/환율/원유"}</small></div>
           <div className="market-card-grid">
             {visibleMarkets.map((item) => <button className="market-card toss" type="button" key={item.symbol} onClick={() => item.symbol === "KOSPI" || item.symbol === "KOSDAQ" ? openSelection({ kind: "indicator", symbol: item.symbol, label: item.label }) : openSelection({ kind: "market", symbol: item.symbol, label: item.label, note: `${item.source} · ${item.delay}` })}>
-              <span className="card-source">{item.source.includes("Yahoo") ? "YAHOO" : "NAVER"} · {item.delay}</span><small>{item.label}</small><strong>{number(item.value)}</strong><em className={(item.changeRate ?? 0) < 0 ? "negative" : ""}>{signed(item.changeRate)} · 차트 ↗</em>
+              <span className="card-source">{item.source.includes("TradingView") ? "TRADINGVIEW" : item.source.includes("Yahoo") ? "YAHOO" : "NAVER"} · {item.delay}</span><small>{item.label}</small><strong>{item.symbol === "KS200" ? "K2I1!" : number(item.value)}</strong><em className={(item.changeRate ?? 0) < 0 ? "negative" : ""}>{item.symbol === "KS200" ? "5분봉 차트" : signed(item.changeRate)} · 차트 ↗</em>
             </button>)}
             {!snapshot && Array.from({ length: nightMode ? 8 : 5 }, (_, index) => <div className="market-card toss skeleton" key={index}><span className="card-source">CONNECTING</span><small>공개 시세 연결 중</small><strong>—</strong><em>자동 재시도</em></div>)}
           </div>
@@ -379,7 +391,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
                 {period === "minute" && <div className="minute-control" aria-label="분봉 간격 선택">{minuteIntervals.map((item) => <button type="button" key={item} className={minuteInterval === item ? "active" : ""} onClick={() => setMinuteInterval(item)}>{item}분</button>)}</div>}
               </div>
             </div>
-            <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} currency={selection.kind === "stock" ? stockData?.price.currency : undefined} loading={chartLoading} period={period} />
+            {isNightFutures ? <div className="night-futures-chart"><TradingViewNightFutures resolution={tradingViewResolution} /></div> : <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} currency={selection.kind === "stock" ? stockData?.price.currency : undefined} loading={chartLoading} period={period} />}
             <div className="chart-foot"><span>UPDATED <b>{timeLabel(selection.kind === "stock" ? stockData?.price.timestamp : snapshot?.fetchedAt)}</b></span><span>SOURCE <b>{chartMeta?.source ?? snapshot?.source ?? "PUBLIC MARKET FEED"}</b></span><span>PERIOD <b>{chartMeta?.effectivePeriod === "minute" ? `${minuteInterval} MIN` : chartMeta?.effectivePeriod?.toUpperCase() ?? period.toUpperCase()}{chartMeta?.delayed ? selection.kind === "market" && selection.symbol === "KS200" ? " · KOSPI200 INDEX REFERENCE" : " · DAILY FALLBACK" : ""}</b></span><span>REFRESH <b>30 SEC</b></span></div>
           </article>
 
@@ -395,7 +407,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
             </>}
             {(selection.kind === "indicator" || selection.kind === "market") && <>
               <div className="detail-kicker">MARKET INDICATOR <i /></div><p>{selectedSubtitle}</p><strong className="stock-symbol">{selection.symbol}</strong><h3>{selection.label}</h3>
-              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{timeLabel(clock.toISOString())}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{period === "minute" ? `${minuteInterval}분봉` : chartMeta?.effectivePeriod ?? period}</dd></div>{selection.kind === "market" && selection.symbol === "KS200" && <div><dt>피드 상태</dt><dd>현물지수 참고 · 실시간 선물 계약 필요</dd></div>}</dl>
+              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{timeLabel(clock.toISOString())}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{period === "minute" ? `${minuteInterval}분봉` : chartMeta?.effectivePeriod ?? period}</dd></div>{isNightFutures && <div><dt>원본 심볼</dt><dd>KRX:K2I1!</dd></div>}</dl>
             </>}
           </aside>
         </section>

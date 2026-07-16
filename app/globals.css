@@ -213,6 +213,8 @@ footer p { max-width: 760px; line-height: 1.6; }
 .home-minute-control button:last-child { border-right: 1px solid var(--line); }
 .home-minute-control button:hover, .home-minute-control button.active { color: #031007; background: var(--green); }
 .home-chart-plot { position: relative; height: 310px; padding: 12px 18px 35px; cursor: crosshair; touch-action: pan-y; }
+.home-live-chart.featured .home-chart-plot { height: 440px; }
+.home-chart-plot.tradingview-plot { padding: 0; cursor: default; }
 .home-live-chart:not(.featured) .home-chart-plot { height: 280px; }
 .home-chart-plot svg { width: 100%; height: 100%; overflow: visible; }
 .home-chart-gridline { stroke: rgba(88,151,105,.16); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -224,6 +226,11 @@ footer p { max-width: 760px; line-height: 1.6; }
 .home-live-chart > footer { min-height: 52px; padding: 11px 22px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid var(--line); color: var(--dim); font: 9px/1.5 var(--font-geist-mono), monospace; }
 .home-live-chart > footer span { color: var(--dim); font: inherit; letter-spacing: 0; }
 .home-live-chart > footer a { flex: 0 0 auto; color: var(--green); text-decoration: none; }
+.mad-tradingview { width: 100%; height: 100%; background: #020704; }
+.tradingview-widget-host { width: 100%; height: calc(100% - 28px); }
+.tradingview-widget-copyright { height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 12px; color: var(--dim); background: #020704; font: 9px var(--font-geist-mono), monospace; }
+.tradingview-widget-copyright a { color: var(--green); text-decoration: none; }
+.night-futures-chart { width: 100%; height: 560px; border-top: 1px solid var(--line); background: #020704; }
 
 .home-market-sections { padding: 16px clamp(24px, 3.4vw, 56px) 72px; }
 .home-market-group { scroll-margin-top: 112px; padding: 52px 0 4px; }
@@ -303,6 +310,8 @@ footer p { max-width: 760px; line-height: 1.6; }
   .home-minute-control { padding-inline: 14px; overflow-x: auto; }
   .home-minute-control button { min-width: 53px; }
   .home-chart-plot { height: 270px; padding-inline: 10px; }
+  .home-live-chart.featured .home-chart-plot { height: 390px; }
+  .night-futures-chart { height: 470px; }
   .home-chart-axis { left: 10px; right: 10px; font-size: 8px; }
   .home-live-chart > footer { align-items: flex-start; flex-direction: column; padding-inline: 16px; }
   .home-market-sections { padding-inline: 14px; }

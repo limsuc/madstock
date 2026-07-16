@@ -105,7 +105,7 @@ export default function MarketHome() {
                   const item = marketMap.get(symbol);
                   const negative = (item?.changeRate ?? 0) < 0;
                   return <Link className={`home-index-card ${negative ? "negative" : ""} ${!item ? "loading" : ""}`} href={`/charts?market=${symbol}`} key={symbol}>
-                    <div className="index-card-top"><span>{symbol}</span><small>{item?.source.includes("Naver") ? "NAVER" : "YAHOO"}</small></div>
+                    <div className="index-card-top"><span>{symbol}</span><small>{item?.source.includes("TradingView") ? "TRADINGVIEW" : item?.source.includes("Naver") ? "NAVER" : "YAHOO"}</small></div>
                     <h3>{item?.label ?? "시세 연결 중"}</h3>
                     <strong>{formatNumber(item?.value)}</strong>
                     <div className="index-card-change"><b>{signed(item?.changeRate)}</b><i aria-hidden="true">{negative ? "↓" : "↑"}</i></div>
