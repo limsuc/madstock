@@ -228,7 +228,26 @@ async function stockCandles(symbol: string, period: string) {
 function normalizedClose(candles: Candle[]) {
   const base = candles[0]?.close;
   if (!base) return [];
-  return candles.map((item) => ({ timestamp: item.timestamp, value: Number((item.close / base * 100).toFixed(3)) }));
+  return candles.map((item) => ({ timestamp: item.timestamp, close: item.close, value: Number((item.close / base * 100).toFixed(3)) }));
+}
+
+function alignPairCandles(krCandles: Candle[], globalCandles: Candle[], period: string) {
+  const kr = [...krCandles].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const global = [...globalCandles].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  if (period !== "minute") {
+    const krDates = new Set(kr.map((item) => item.timestamp.slice(0, 10)));
+    const globalDates = new Set(global.map((item) => item.timestamp.slice(0, 10)));
+    const commonDates = new Set([...krDates].filter((date) => globalDates.has(date)));
+    if (commonDates.size >= 2) {
+      return {
+        kr: kr.filter((item) => commonDates.has(item.timestamp.slice(0, 10))),
+        global: global.filter((item) => commonDates.has(item.timestamp.slice(0, 10))),
+        comparisonMode: "same-market-dates",
+      };
+    }
+  }
+  const count = Math.min(kr.length, global.length);
+  return { kr: kr.slice(-count), global: global.slice(-count), comparisonMode: period === "minute" ? "session-progress" : "latest-common-count" };
 }
 
 async function latestIndex(symbol: "KOSPI" | "KOSDAQ") {
@@ -304,7 +323,8 @@ async function getSnapshot() {
 async function getPairChart(pairId: PairId, period: string) {
   const pair = adrPairs[pairId];
   const [kr, global] = await Promise.all([stockCandles(pair.krSymbol, period), stockCandles(pair.globalSymbol, period)]);
-  return { status: "live", kind: "pair", pairId, period, effectivePeriod: kr.effectivePeriod === "minute" && global.effectivePeriod === "minute" ? "minute" : period === "minute" ? "day" : period, source: `${kr.source} + ${global.source}`, delayed: kr.delayed || global.delayed, krSeries: normalizedClose(kr.candles), globalSeries: normalizedClose(global.candles), fetchedAt: new Date().toISOString() };
+  const aligned = alignPairCandles(kr.candles, global.candles, period);
+  return { status: "live", kind: "pair", pairId, period, effectivePeriod: kr.effectivePeriod === "minute" && global.effectivePeriod === "minute" ? "minute" : period === "minute" ? "day" : period, comparisonMode: aligned.comparisonMode, source: `${kr.source} + ${global.source}`, delayed: kr.delayed || global.delayed, krSeries: normalizedClose(aligned.kr), globalSeries: normalizedClose(aligned.global), fetchedAt: new Date().toISOString() };
 }
 
 async function getStock(symbolValue: string, period: string) {

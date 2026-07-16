@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 type Period = "minute" | "day" | "week" | "month";
 type Candle = { timestamp: string; open: number; high: number; low: number; close: number; volume: number };
-type PairPoint = { timestamp: string; value: number };
+type PairPoint = { timestamp: string; close: number; value: number };
 type Pair = {
   id: string; company: string; companyEn: string; krSymbol: string; globalSymbol: string; venue: string; ratio: string;
   krPrice: number | null; globalPrice: number | null; convertedPrice: number | null; gap: number | null; timestamp?: string; source?: string;
@@ -68,6 +68,13 @@ function timeLabel(value?: string | null) {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(value));
 }
 
+function chartTimeLabel(value?: string | null) {
+  if (!value) return "시각 정보 없음";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+}
+
 function MatrixRain() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -106,8 +113,12 @@ function MatrixRain() {
   return <canvas ref={ref} className="matrix-rain" aria-hidden="true" />;
 }
 
-function FinancialChart({ candles, krSeries, globalSeries, loading }: { candles?: Candle[]; krSeries?: PairPoint[]; globalSeries?: PairPoint[]; loading?: boolean }) {
+function FinancialChart({ candles, krSeries, globalSeries, currency, loading }: { candles?: Candle[]; krSeries?: PairPoint[]; globalSeries?: PairPoint[]; currency?: "KRW" | "USD"; loading?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [hoverRatio, setHoverRatio] = useState<number | null>(null);
+  const visibleCandles = useMemo(() => candles?.slice(-80) ?? [], [candles]);
+  const visibleKr = useMemo(() => krSeries ?? [], [krSeries]);
+  const visibleGlobal = useMemo(() => globalSeries ?? [], [globalSeries]);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
@@ -126,8 +137,8 @@ function FinancialChart({ candles, krSeries, globalSeries, loading }: { candles?
         ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
       }
 
-      if (candles?.length) {
-        const visible = candles.slice(-80);
+      if (visibleCandles.length) {
+        const visible = visibleCandles;
         const min = Math.min(...visible.map((item) => item.low));
         const max = Math.max(...visible.map((item) => item.high));
         const range = max - min || 1;
@@ -143,24 +154,53 @@ function FinancialChart({ candles, krSeries, globalSeries, loading }: { candles?
           const top = y(Math.max(item.open, item.close)); const bottom = y(Math.min(item.open, item.close));
           ctx.fillRect(x - body / 2, top, body, Math.max(bottom - top, 1));
         });
-      } else if (krSeries?.length && globalSeries?.length) {
-        const series = [...krSeries.map((item) => item.value), ...globalSeries.map((item) => item.value)];
+      } else if (visibleKr.length && visibleGlobal.length) {
+        const series = [...visibleKr.map((item) => item.value), ...visibleGlobal.map((item) => item.value)];
         const min = Math.min(...series) - .5; const max = Math.max(...series) + .5; const range = max - min || 1;
         const plotW = width - pad.left - pad.right; const plotH = height - pad.top - pad.bottom;
         const line = (items: PairPoint[], color: string, glow: string) => {
           ctx.beginPath(); items.forEach((item, index) => {
-            const x = pad.left + index / Math.max(items.length - 1, 1) * plotW; const y = pad.top + (max - item.value) / range * plotH;
+            const x = items.length === 1 ? pad.left + plotW / 2 : pad.left + index / (items.length - 1) * plotW; const y = pad.top + (max - item.value) / range * plotH;
             if (!index) ctx.moveTo(x, y); else ctx.lineTo(x, y);
           });
           ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.shadowBlur = 13; ctx.shadowColor = glow; ctx.stroke(); ctx.shadowBlur = 0;
+          if (items.length === 1) {
+            const y = pad.top + (max - items[0].value) / range * plotH;
+            ctx.beginPath(); ctx.arc(pad.left + plotW / 2, y, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+          }
         };
-        line(krSeries, "#35ff7d", "rgba(53,255,125,.55)"); line(globalSeries, "#e4ffea", "rgba(228,255,234,.28)");
+        line(visibleKr, "#35ff7d", "rgba(53,255,125,.55)"); line(visibleGlobal, "#e4ffea", "rgba(228,255,234,.28)");
       }
     };
     const observer = new ResizeObserver(draw); observer.observe(canvas); draw();
     return () => observer.disconnect();
-  }, [candles, globalSeries, krSeries]);
-  return <div className="chart-canvas-wrap"><canvas ref={ref} className="financial-chart" role="img" aria-label="선택한 자산의 실시간 가격 차트" />{loading && <div className="chart-loading"><span />시세 행렬을 불러오는 중</div>}</div>;
+  }, [visibleCandles, visibleGlobal, visibleKr]);
+
+  const updateHover = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const plotWidth = Math.max(rect.width - 76, 1);
+    setHoverRatio(Math.max(0, Math.min(1, (event.clientX - rect.left - 58) / plotWidth)));
+  };
+  const moveHoverWithKeys = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    setHoverRatio((current) => Math.max(0, Math.min(1, (current ?? .5) + (event.key === "ArrowRight" ? .04 : -.04))));
+  };
+  const candlePoint = hoverRatio == null || !visibleCandles.length ? null : visibleCandles[Math.round(hoverRatio * (visibleCandles.length - 1))];
+  const krPoint = hoverRatio == null || !visibleKr.length ? null : visibleKr[Math.round(hoverRatio * (visibleKr.length - 1))];
+  const globalPoint = hoverRatio == null || !visibleGlobal.length ? null : visibleGlobal[Math.round(hoverRatio * (visibleGlobal.length - 1))];
+  return <div className="chart-canvas-wrap" tabIndex={0} aria-label="차트 탐색 영역. 마우스나 터치, 좌우 방향키로 시세를 확인합니다." onKeyDown={moveHoverWithKeys} onPointerMove={updateHover} onPointerDown={updateHover} onPointerLeave={() => setHoverRatio(null)} onPointerCancel={() => setHoverRatio(null)}>
+    <canvas ref={ref} className="financial-chart" role="img" aria-label="선택한 자산의 실시간 가격 차트. 마우스 또는 터치로 시세를 확인할 수 있습니다." />
+    {hoverRatio != null && <>
+      <div className="chart-crosshair" style={{ left: `calc(58px + ${hoverRatio} * (100% - 76px))` }} aria-hidden="true" />
+      <div className={`chart-tooltip ${hoverRatio > .7 ? "align-left" : ""}`} style={{ left: `calc(58px + ${hoverRatio} * (100% - 76px))` }} role="status">
+        {candlePoint && <><header>{chartTimeLabel(candlePoint.timestamp)}</header><div className="ohlc-grid"><span>시가 <b>{currency ? money(candlePoint.open, currency) : number(candlePoint.open)}</b></span><span>고가 <b>{currency ? money(candlePoint.high, currency) : number(candlePoint.high)}</b></span><span>저가 <b>{currency ? money(candlePoint.low, currency) : number(candlePoint.low)}</b></span><span>종가 <b>{currency ? money(candlePoint.close, currency) : number(candlePoint.close)}</b></span></div>{candlePoint.volume > 0 && <footer>거래량 <b>{number(candlePoint.volume, 0)}</b></footer>}</>}
+        {krPoint && globalPoint && <><header>KRX ↔ ADR 비교 위치</header><div className="pair-tooltip-row"><i className="kr" /><span>KRX 원주<small>{chartTimeLabel(krPoint.timestamp)}</small></span><strong>{money(krPoint.close)}<small>기준가 {number(krPoint.value)}</small></strong></div><div className="pair-tooltip-row"><i className="adr" /><span>해외 ADR<small>{chartTimeLabel(globalPoint.timestamp)}</small></span><strong>{money(globalPoint.close, "USD")}<small>기준가 {number(globalPoint.value)}</small></strong></div></>}
+      </div>
+    </>}
+    {!loading && hoverRatio == null && <div className="chart-interaction-hint">↔ 마우스·터치로 시세 확인</div>}
+    {loading && <div className="chart-loading"><span />시세 행렬을 불러오는 중</div>}
+  </div>;
 }
 
 export default function Home() {
@@ -321,10 +361,10 @@ export default function Home() {
               {stockData && <div className="price-lockup"><small>현재가</small><strong>{money(stockData.price.lastPrice, stockData.price.currency)}</strong></div>}
             </div>
             <div className="chart-toolbar">
-              <div className="legend">{selection.kind === "pair" ? <><span className="kr">KRX 원주</span><span className="adr">해외 ADR</span><small>기준가=100</small></> : <span className="candles">OHLC 캔들</span>}</div>
+              <div className="legend">{selection.kind === "pair" ? <><span className="kr">KRX 원주</span><span className="adr">해외 ADR</span><small>기준가=100 · 통화/전환비율 영향 제거</small></> : <span className="candles">OHLC 캔들</span>}</div>
               <div className="period-control">{periods.map((item) => <button type="button" key={item.id} className={period === item.id ? "active" : ""} onClick={() => setPeriod(item.id)}><b>{item.label}</b><small>{item.hint}</small></button>)}</div>
             </div>
-            <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} loading={chartLoading} />
+            <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} currency={selection.kind === "stock" ? stockData?.price.currency : undefined} loading={chartLoading} />
             <div className="chart-foot"><span>UPDATED <b>{timeLabel(selection.kind === "stock" ? stockData?.price.timestamp : snapshot?.fetchedAt)}</b></span><span>SOURCE <b>{chartMeta?.source ?? snapshot?.source ?? "PUBLIC MARKET FEED"}</b></span><span>PERIOD <b>{chartMeta?.effectivePeriod === "minute" ? "1 MIN" : chartMeta?.effectivePeriod?.toUpperCase() ?? period.toUpperCase()}{chartMeta?.delayed ? " · DAILY FALLBACK" : ""}</b></span><span>REFRESH <b>30 SEC</b></span></div>
           </article>
 
