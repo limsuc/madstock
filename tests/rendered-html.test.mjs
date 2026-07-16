@@ -50,6 +50,8 @@ test("keeps market access read-only and renders dated chart routes", async () =>
   assert.match(terminal, /mode=search/);
   assert.match(nightFutures, /KRX:K2I1!/);
   assert.match(nightFutures, /resolution = "5"/);
+  assert.match(nightFutures, /이 심볼은 외부 임베드에서 시세가 차단/);
+  assert.doesNotMatch(nightFutures, /embed-widget-advanced-chart/);
   assert.match(matrix, /visibilitychange/);
   await access(new URL("../public/og-v2.png", import.meta.url));
 });

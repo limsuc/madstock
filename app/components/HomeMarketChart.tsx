@@ -9,7 +9,7 @@ type Candle = { timestamp: string; open: number; high: number; low: number; clos
 type Metric = { value: number | null; changeRate: number | null };
 
 export const featuredCharts = [
-  { symbol: "KS200", label: "코스피200 야간선물", eyebrow: "KRX:K2I1! · NIGHT FUTURES", note: "TradingView KRX:K2I1! · 기본 5분봉" },
+  { symbol: "KS200", label: "코스피200 야간선물", eyebrow: "KRX:K2I1! · NIGHT FUTURES", note: "TradingView 원본 실시간 차트 · 기본 5분봉" },
   { symbol: "NQ", label: "나스닥100 선물", eyebrow: "CME FUTURES", note: "Yahoo Finance · 거래소 정책에 따라 지연" },
   { symbol: "KOSPI", label: "코스피", eyebrow: "SEOUL INDEX", note: "Yahoo Finance · 장중 데이터" },
 ] as const;
@@ -74,7 +74,7 @@ export function HomeMarketChart({ chart, metric }: { chart: (typeof featuredChar
   return <article className={`home-live-chart ${isNightFutures ? "featured" : ""}`}>
     <header><div><span>{chart.eyebrow}</span><h2>{chart.label}</h2></div><div className={`home-chart-change ${(metric?.changeRate ?? 0) < 0 ? "negative" : ""}`}><strong>{isNightFutures ? "KRX:K2I1!" : formatNumber(hovered?.close ?? metric?.value)}</strong><small>{isNightFutures ? `${interval}분봉 · TRADINGVIEW` : hovered ? axisLabel(hovered.timestamp) : signed(metric?.changeRate)}</small></div></header>
     <div className="home-minute-control" aria-label={`${chart.label} 분봉 간격`}>
-      {minuteIntervals.map((item) => <button type="button" key={item} className={interval === item ? "active" : ""} onClick={() => { setLoading(true); setInterval(item); }}>{item}분</button>)}
+      {minuteIntervals.map((item) => <button type="button" key={item} className={interval === item ? "active" : ""} disabled={isNightFutures && item !== 5} title={isNightFutures && item !== 5 ? "원본 TradingView 차트에서 변경할 수 있습니다" : undefined} onClick={() => { setLoading(true); setInterval(item); }}>{item}분</button>)}
     </div>
     <div className={`home-chart-plot ${isNightFutures ? "tradingview-plot" : ""}`} ref={plotRef} onPointerMove={isNightFutures ? undefined : updateHover} onPointerDown={isNightFutures ? undefined : updateHover} onPointerLeave={isNightFutures ? undefined : () => setHoverIndex(null)}>
       {isNightFutures ? <TradingViewNightFutures resolution={String(interval)} compact /> : <svg viewBox="0 0 600 250" preserveAspectRatio="none" role="img" aria-label={`${chart.label} ${interval}분봉 차트`}>

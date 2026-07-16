@@ -284,7 +284,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
       queueMicrotask(() => {
         if (!active) return;
         setPairChart(null); setStockData(null); setIndicatorCandles(null); setChartLoading(false);
-        setChartMeta({ source: "TradingView · KRX:K2I1!", effectivePeriod: period, delayed: false });
+        setChartMeta({ source: "TradingView 원본 · KRX:K2I1!", effectivePeriod: period, delayed: false });
       });
       return () => { active = false; };
     }
@@ -387,8 +387,8 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
             <div className="chart-toolbar">
               <div className="legend">{selection.kind === "pair" ? <><span className="kr">KRX 원주</span><span className="adr">해외 ADR</span><small>기준가=100 · 통화/전환비율 영향 제거</small></> : <span className="candles">OHLC 캔들</span>}</div>
               <div className="chart-controls">
-                <div className="period-control">{periods.map((item) => <button type="button" key={item.id} className={period === item.id ? "active" : ""} onClick={() => setPeriod(item.id)}><b>{item.label}</b><small>{item.id === "minute" ? `${minuteInterval}분` : item.hint}</small></button>)}</div>
-                {period === "minute" && <div className="minute-control" aria-label="분봉 간격 선택">{minuteIntervals.map((item) => <button type="button" key={item} className={minuteInterval === item ? "active" : ""} onClick={() => setMinuteInterval(item)}>{item}분</button>)}</div>}
+                <div className="period-control">{periods.map((item) => <button type="button" key={item.id} className={period === item.id ? "active" : ""} disabled={isNightFutures && item.id !== "minute"} title={isNightFutures && item.id !== "minute" ? "원본 TradingView 차트에서 변경할 수 있습니다" : undefined} onClick={() => setPeriod(item.id)}><b>{item.label}</b><small>{item.id === "minute" ? `${minuteInterval}분` : item.hint}</small></button>)}</div>
+                {period === "minute" && <div className="minute-control" aria-label="분봉 간격 선택">{minuteIntervals.map((item) => <button type="button" key={item} className={minuteInterval === item ? "active" : ""} disabled={isNightFutures && item !== 5} title={isNightFutures && item !== 5 ? "원본 TradingView 차트에서 변경할 수 있습니다" : undefined} onClick={() => setMinuteInterval(item)}>{item}분</button>)}</div>}
               </div>
             </div>
             {isNightFutures ? <div className="night-futures-chart"><TradingViewNightFutures resolution={tradingViewResolution} /></div> : <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} currency={selection.kind === "stock" ? stockData?.price.currency : undefined} loading={chartLoading} period={period} />}

@@ -1,52 +1,17 @@
-"use client";
-
-import { useEffect, useRef } from "react";
+const TRADING_VIEW_URL = "https://kr.tradingview.com/chart/?symbol=KRX%3AK2I1%21";
 
 export function TradingViewNightFutures({ resolution = "5", compact = false }: { resolution?: string; compact?: boolean }) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const intervalLabel = resolution === "D" ? "일봉" : resolution === "W" ? "주봉" : resolution === "M" ? "월봉" : `${resolution}분봉`;
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    container.replaceChildren();
-
-    const widget = document.createElement("div");
-    widget.className = "tradingview-widget-container__widget";
-    widget.style.height = "100%";
-    widget.style.width = "100%";
-    container.appendChild(widget);
-
-    const script = document.createElement("script");
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-    script.type = "text/javascript";
-    script.async = true;
-    script.innerHTML = JSON.stringify({
-      autosize: true,
-      symbol: "KRX:K2I1!",
-      interval: resolution,
-      timezone: "Asia/Seoul",
-      theme: "dark",
-      backgroundColor: "#020704",
-      gridColor: "rgba(57, 255, 120, 0.09)",
-      style: "1",
-      locale: "kr",
-      hide_top_toolbar: compact,
-      hide_side_toolbar: true,
-      hide_legend: false,
-      hide_volume: false,
-      allow_symbol_change: false,
-      save_image: false,
-      withdateranges: !compact,
-      calendar: false,
-      support_host: "https://www.tradingview.com",
-    });
-    container.appendChild(script);
-
-    return () => { container.replaceChildren(); };
-  }, [compact, resolution]);
-
-  return <div className="tradingview-widget-container mad-tradingview">
-    <div className="tradingview-widget-host" ref={containerRef} />
-    <div className="tradingview-widget-copyright"><a href="https://kr.tradingview.com/chart/?symbol=KRX%3AK2I1%21" rel="noopener nofollow" target="_blank">K2I1! 차트</a><span> by TradingView</span></div>
+  return <div className={`night-futures-fallback ${compact ? "compact" : ""}`}>
+    <div className="night-futures-grid" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
+    <div className="night-futures-message">
+      <span className="night-futures-kicker">KRX:K2I1! · LIVE ON TRADINGVIEW</span>
+      <h3>코스피200 야간선물 원본 차트</h3>
+      <p>TradingView 정책상 이 심볼은 외부 임베드에서 시세가 차단됩니다. 빈 차트 대신 TradingView 원본 실시간 화면으로 바로 연결합니다.</p>
+      <div className="night-futures-status"><i />현재 선택 <b>{intervalLabel}</b><small>기본 5분봉</small></div>
+      <a href={TRADING_VIEW_URL} rel="noopener noreferrer" target="_blank">원본 실시간 차트 열기 <b>↗</b></a>
+      <small className="night-futures-help">원본 화면에서 1·5·10·30·60분봉과 일·주·월봉을 변경할 수 있습니다.</small>
+    </div>
   </div>;
 }
