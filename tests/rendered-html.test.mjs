@@ -27,12 +27,11 @@ test("server-renders the MAD STOCK market home", async () => {
 });
 
 test("keeps market access read-only and renders dated chart routes", async () => {
-  const [route, home, terminal, matrix, nightFutures] = await Promise.all([
+  const [route, home, terminal, matrix] = await Promise.all([
     readFile(new URL("../app/api/market/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/MarketTerminal.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/components/MatrixRain.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/components/TradingViewNightFutures.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(route, /api\.stock\.naver\.com/);
   assert.match(route, /query1\.finance\.yahoo\.com/);
@@ -48,10 +47,12 @@ test("keeps market access read-only and renders dated chart routes", async () =>
   assert.match(terminal, /"month"/);
   assert.match(terminal, /chartAxisLabel/);
   assert.match(terminal, /mode=search/);
-  assert.match(nightFutures, /KRX:K2I1!/);
-  assert.match(nightFutures, /resolution = "5"/);
-  assert.match(nightFutures, /이 심볼은 외부 임베드에서 시세가 차단/);
-  assert.doesNotMatch(nightFutures, /embed-widget-advanced-chart/);
+  assert.match(route, /KIS_APP_KEY/);
+  assert.match(route, /FHKIF03020200/);
+  assert.match(route, /FHKIF03020100/);
+  assert.match(route, /FHMIF10000000/);
+  assert.doesNotMatch(route, /CANO|ACNT_PRDT_CD|inquire-balance|order-cash/);
+  assert.doesNotMatch(home + terminal, /TradingViewNightFutures|embed-widget-advanced-chart/);
   assert.match(matrix, /visibilitychange/);
   await access(new URL("../public/og-v2.png", import.meta.url));
 });
