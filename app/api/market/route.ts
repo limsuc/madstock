@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { readMarketCache, writeMarketCache } from "../../../db/cache";
+
 const NAVER_API = "https://api.stock.naver.com";
 const NAVER_MOBILE = "https://m.stock.naver.com/api";
 const YAHOO_SEARCH = "https://query2.finance.yahoo.com/v1/finance/search";
@@ -106,11 +108,21 @@ async function tokenCacheRequest(appKey: string) {
   return new Request(`https://mad-stock.internal/kis-token/${await kisFingerprint(appKey)}`);
 }
 
+async function persistentCacheKey(appKey: string, scope: string) {
+  return `kis:${await kisFingerprint(appKey)}:${scope}`;
+}
+
 async function kisCacheRequest(appKey: string, scope: string) {
   return new Request(`https://mad-stock.internal/kis-cache/${await kisFingerprint(appKey)}/${encodeURIComponent(scope)}`);
 }
 
 async function cachedKisToken(appKey: string) {
+  try {
+    const persistent = await readMarketCache<{ token?: string; expiresAt?: number }>(await persistentCacheKey(appKey, "access-token"));
+    if (persistent?.token && persistent.expiresAt && persistent.expiresAt > Date.now() + 60_000) {
+      return { token: persistent.token, expiresAt: persistent.expiresAt };
+    }
+  } catch { /* Fall through to the regional edge cache. */ }
   try {
     const cache = edgeCache();
     if (!cache) return null;
@@ -124,6 +136,9 @@ async function cachedKisToken(appKey: string) {
 
 async function cacheKisToken(appKey: string, value: { token: string; expiresAt: number }) {
   try {
+    await writeMarketCache(await persistentCacheKey(appKey, "access-token"), value, value.expiresAt);
+  } catch { /* Regional cache remains available when D1 is unavailable. */ }
+  try {
     const cache = edgeCache();
     if (!cache) return;
     const maxAge = Math.max(60, Math.floor((value.expiresAt - Date.now()) / 1000));
@@ -134,6 +149,10 @@ async function cacheKisToken(appKey: string, value: { token: string; expiresAt: 
 }
 
 async function cachedKisCandles(appKey: string, scope: string) {
+  try {
+    const persistent = await readMarketCache<{ fetchedAt?: number; candles?: Candle[] }>(await persistentCacheKey(appKey, scope));
+    if (persistent?.fetchedAt && Array.isArray(persistent.candles)) return { fetchedAt: persistent.fetchedAt, candles: persistent.candles };
+  } catch { /* Fall through to the regional edge cache. */ }
   try {
     const cache = edgeCache();
     if (!cache) return null;
@@ -146,6 +165,9 @@ async function cachedKisCandles(appKey: string, scope: string) {
 }
 
 async function cacheKisCandles(appKey: string, scope: string, value: { fetchedAt: number; candles: Candle[] }) {
+  try {
+    await writeMarketCache(await persistentCacheKey(appKey, scope), value, Date.now() + 25 * 60 * 60_000);
+  } catch { /* Regional cache remains available when D1 is unavailable. */ }
   try {
     const cache = edgeCache();
     if (!cache) return;
