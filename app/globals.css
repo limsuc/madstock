@@ -18,6 +18,7 @@
 }
 
 * { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: clip; }
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-geist-sans), sans-serif; font-size: 16px; }
 button, input { font: inherit; }
@@ -283,12 +284,14 @@ footer p { max-width: 760px; line-height: 1.6; }
   .mobile-menu { position: fixed; z-index: 8; right: 14px; top: calc(var(--ticker-height) + 15px); width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid var(--line-hot); background: rgba(3,12,6,.96); color: var(--green); font-size: 22px; }
   .sidebar { transform: translateX(-102%); transition: transform .24s ease; box-shadow: 20px 0 70px rgba(0,0,0,.65); }
   .sidebar.open { transform: translateX(0); }
-  .main-console { margin-left: 0; }
+  .main-console { min-width: 0; margin-left: 0; }
   .console-header { padding-right: 72px; }
   .feed-chip { min-width: 0; }
   .feed-chip small { display: none; }
   .market-card-grid { grid-auto-columns: minmax(210px, 43vw); }
   .chart-toolbar { align-items: flex-start; flex-direction: column; }
+  .chart-workspace { grid-template-columns: minmax(0, 1fr); }
+  .chart-panel, .chart-controls { min-width: 0; }
   .chart-controls { width: 100%; align-items: stretch; flex-direction: column; }
   .period-control { width: 100%; }
   .period-control button { min-width: 0; flex: 1; }
