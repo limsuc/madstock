@@ -18,11 +18,16 @@ test("keeps MAD STOCK market access read-only", async () => {
   assert.match(route, /FHKIF03020200/);
   assert.match(route, /FHKIF03020100/);
   assert.match(route, /KIS_MINUTE_REFRESH_MS/);
+  assert.match(route, /코스피200 주간선물/);
+  assert.doesNotMatch(route, /KRX 야간선물/);
   assert.match(route, /pageCount = cached\?\.candles\.length \? 1 : 4/);
   assert.match(cache, /getCache/);
   assert.match(cache, /madstock-market/);
   assert.match(polling, /visibilitychange/);
   assert.match(home + terminal, /MarketTicker/);
+  assert.match(terminal, /https:\/\/esignal\.co\.kr\/kospi200-futures-night\//);
+  assert.match(terminal, /nightEmbedOpen/);
+  assert.match(terminal, /loading="lazy"/);
   assert.match(ticker, /실시간 주요 지수 흐름/);
   assert.doesNotMatch(route, /CANO|ACNT_PRDT_CD|inquire-balance|order-cash|holdings|buying-power/);
   await access(new URL("../public/og-v2.png", import.meta.url));

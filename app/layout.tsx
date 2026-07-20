@@ -11,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase,
     title: "MAD STOCK — 실시간 글로벌 주식·ADR 괴리율 터미널",
-    description: "국내·미국 주식, KOSPI·KOSDAQ, 환율·원유·야간선물과 ADR 괴리율을 분봉·일봉·주봉·월봉으로 확인하는 실시간 시장 터미널.",
+    description: "국내·미국 주식, KOSPI·KOSDAQ, 환율·원유·주간선물과 외부 야간선물 링크, ADR 괴리율을 확인하는 실시간 시장 터미널.",
     openGraph: {
       title: "MAD STOCK — 같은 기업, 다른 시장.",
       description: "국내·미국 주식과 ADR 괴리율, 주요 시장 지표를 한눈에 읽는 실시간 터미널.",

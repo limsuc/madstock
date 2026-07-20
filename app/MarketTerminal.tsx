@@ -33,6 +33,8 @@ type Selection =
   | { kind: "indicator"; symbol: "KOSPI" | "KOSDAQ"; label: string }
   | { kind: "market"; symbol: string; label: string; note: string };
 
+const ESIGNAL_NIGHT_FUTURES_URL = "https://esignal.co.kr/kospi200-futures-night/";
+
 const pairDirectory = [
   { id: "skhynix", company: "SK하이닉스", kr: "000660", global: "SKHY", venue: "NASDAQ" },
   { id: "posco", company: "POSCO홀딩스", kr: "005490", global: "PKX", venue: "NYSE" },
@@ -50,7 +52,7 @@ const quickStocks = [
 
 const marketLabels: Record<string, string> = {
   KOSPI: "코스피", KOSDAQ: "코스닥", USDKRW: "원/달러", JPYKRW: "원/엔(100엔)", WTI: "WTI 국제유가",
-  ES: "미국 S&P 야간선물", NQ: "미국 나스닥 야간선물", KS200: "코스피200 야간선물", SP500: "S&P 500",
+  ES: "미국 S&P 야간선물", NQ: "미국 나스닥 야간선물", KS200: "코스피200 주간선물", SP500: "S&P 500",
   NASDAQ: "나스닥 종합", DOW: "다우존스", NIKKEI: "닛케이 225", HANGSENG: "항셍 지수", VIX: "VIX 변동성", GOLD: "금 선물",
 };
 
@@ -232,6 +234,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [nightEmbedOpen, setNightEmbedOpen] = useState(false);
   const [clock, setClock] = useState<Date | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const chartRef = useRef<HTMLElement>(null);
@@ -318,12 +321,13 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
 
   const openSelection = (next: Selection) => {
     if (next.kind === "market" && next.symbol === "KS200") { setPeriod("minute"); setMinuteInterval(5); }
+    if (next.kind !== "market" || next.symbol !== "KS200") setNightEmbedOpen(false);
     setSelection(next); setSidebarOpen(false); setQuery(""); setResults([]); setSearching(false);
     window.requestAnimationFrame(() => chartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   const primarySymbols = nightMode ? ["KOSPI", "KOSDAQ", "USDKRW", "JPYKRW", "WTI", "ES", "NQ", "KS200"] : ["KOSPI", "KOSDAQ", "USDKRW", "JPYKRW", "WTI"];
   const visibleMarkets = (snapshot?.markets ?? []).filter((item) => primarySymbols.includes(item.symbol));
-  const isNightFutures = selection.kind === "market" && selection.symbol === "KS200";
+  const isKospi200Futures = selection.kind === "market" && selection.symbol === "KS200";
 
   return (
     <div className="terminal-shell">
@@ -360,7 +364,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
         </header>
 
         <section className="market-overview" aria-label="주요 시장 지표">
-          <div className="overview-head"><div><span>00</span><p>{nightMode ? "NIGHT SESSION" : "DAY SESSION"}</p><h2>주요 시장 지표</h2></div><small>{nightMode ? "20:00 이후 · 미국 선물/코스피200 야간 모니터 포함" : "08:00–20:00 · 국내지수/환율/원유"}</small></div>
+          <div className="overview-head"><div><span>00</span><p>{nightMode ? "NIGHT SESSION" : "DAY SESSION"}</p><h2>주요 시장 지표</h2></div><small>{nightMode ? "20:00 이후 · 미국 선물 + 외부 야간선물 링크 제공" : "08:00–20:00 · 국내지수/환율/원유"}</small></div>
           <div className="market-card-grid">
             {visibleMarkets.map((item) => <button className="market-card toss" type="button" key={item.symbol} onClick={() => item.symbol === "KOSPI" || item.symbol === "KOSDAQ" ? openSelection({ kind: "indicator", symbol: item.symbol, label: item.label }) : openSelection({ kind: "market", symbol: item.symbol, label: item.label, note: `${item.source} · ${item.delay}` })}>
               <span className="card-source">{item.source.includes("KIS") ? "KIS" : item.source.includes("Yahoo") ? "YAHOO" : "NAVER"} · {item.delay}</span><small>{item.label}</small><strong>{number(item.value)}</strong><em className={(item.changeRate ?? 0) < 0 ? "negative" : ""}>{signed(item.changeRate)} · 차트 ↗</em>
@@ -399,10 +403,17 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
             </>}
             {(selection.kind === "indicator" || selection.kind === "market") && <>
               <div className="detail-kicker">MARKET INDICATOR <i /></div><p>{selectedSubtitle}</p><strong className="stock-symbol">{selection.symbol}</strong><h3>{selection.label}</h3>
-              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{clock ? timeLabel(clock.toISOString()) : "--:--:--"}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{period === "minute" ? `${minuteInterval}분봉` : chartMeta?.effectivePeriod ?? period}</dd></div>{isNightFutures && <div><dt>원본 심볼</dt><dd>KRX:K2I1!</dd></div>}</dl>
+              <dl><div><dt>세션</dt><dd>{isKospi200Futures ? "DAY · 08:45–15:45" : nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{clock ? timeLabel(clock.toISOString()) : "--:--:--"}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{period === "minute" ? `${minuteInterval}분봉` : chartMeta?.effectivePeriod ?? period}</dd></div>{isKospi200Futures && <div><dt>KIS 근월물</dt><dd>A01609</dd></div>}</dl>
+              {isKospi200Futures && <div className="night-futures-handoff"><span>KRX NIGHT MARKET</span><p>실시간 야간장 시세는 eSignal에서 확인합니다.</p><div><a href={ESIGNAL_NIGHT_FUTURES_URL} target="_blank" rel="noopener noreferrer">새 탭으로 보기 ↗</a><button type="button" onClick={() => setNightEmbedOpen((value) => !value)}>{nightEmbedOpen ? "내장 화면 닫기" : "사이트 안에서 보기"}</button></div></div>}
             </>}
           </aside>
         </section>
+
+        {isKospi200Futures && nightEmbedOpen && <section className="night-embed-panel" aria-label="eSignal 코스피200 야간선물">
+          <header><div><span>EXTERNAL LIVE FEED</span><h2>코스피200 야간선물 · eSignal</h2></div><div><a href={ESIGNAL_NIGHT_FUTURES_URL} target="_blank" rel="noopener noreferrer">새 탭 ↗</a><button type="button" onClick={() => setNightEmbedOpen(false)}>닫기 ×</button></div></header>
+          <div className="night-embed-frame"><iframe src={ESIGNAL_NIGHT_FUTURES_URL} title="eSignal 코스피200 야간선물" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-popups allow-forms" /></div>
+          <p>외부 제공 화면이며 시세와 서비스 가용성은 eSignal 정책을 따릅니다.</p>
+        </section>}
 
         <footer><span>MAD STOCK 2026</span><p>시세는 정보 제공용이며 투자 권유가 아닙니다. 거래소·공급자별 지연, 환율, 세금, 유동성을 함께 확인하세요.</p><b>MARKET DATA ONLY</b></footer>
       </main>

@@ -9,7 +9,7 @@ type Candle = { timestamp: string; open: number; high: number; low: number; clos
 type Metric = { value: number | null; changeRate: number | null };
 
 export const featuredCharts = [
-  { symbol: "KS200", label: "코스피200 야간선물", eyebrow: "KIS OPENAPI · KRX NIGHT", note: "한국투자증권 KIS 시세 전용 · 기본 5분봉" },
+  { symbol: "KS200", label: "코스피200 주간선물", eyebrow: "KIS OPENAPI · KRX DAY", note: "주간장 08:45–15:45 · 기본 5분봉" },
   { symbol: "NQ", label: "나스닥100 선물", eyebrow: "CME FUTURES", note: "Yahoo Finance · 거래소 정책에 따라 지연" },
   { symbol: "KOSPI", label: "코스피", eyebrow: "SEOUL INDEX", note: "Yahoo Finance · 장중 데이터" },
 ] as const;
@@ -81,6 +81,6 @@ export function HomeMarketChart({ chart, metric }: { chart: (typeof featuredChar
       {!loading && !candles.length && <div className="home-chart-loading">{errorMessage ?? "시세 제공 시간에 다시 연결합니다"}</div>}
       <div className="home-chart-axis"><span>{axisLabel(candles[0]?.timestamp)}</span><span>{axisLabel(candles[Math.floor(candles.length / 2)]?.timestamp)}</span><span>{axisLabel(candles[candles.length - 1]?.timestamp)}</span></div>
     </div>
-    <footer><span>{chart.note}</span><Link href={`/charts?market=${chart.symbol}`}>상세 차트 ↗</Link></footer>
+    <footer><span>{chart.note}</span><div className="home-chart-links"><Link href={`/charts?market=${chart.symbol}`}>상세 차트 ↗</Link>{chart.symbol === "KS200" && <a href="https://esignal.co.kr/kospi200-futures-night/" target="_blank" rel="noopener noreferrer">야간선물 ↗</a>}</div></footer>
   </article>;
 }

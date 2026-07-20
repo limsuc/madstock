@@ -300,7 +300,7 @@ async function kisMinuteHistory() {
       }
       const merged = [...new Map([...(cached?.candles ?? []), ...collected].map((item) => [item.timestamp, item])).values()]
         .sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-1200);
-      if (!merged.length) throw new MarketApiError(502, "kis_chart_empty", "KIS 야간선물 차트 데이터가 비어 있습니다.");
+      if (!merged.length) throw new MarketApiError(502, "kis_chart_empty", "KIS 주간선물 차트 데이터가 비어 있습니다.");
       const value = { fetchedAt: Date.now(), candles: merged };
       kisMinuteCandleCache = { key, ...value };
       await cacheKisCandles(appKey, key, value);
@@ -631,7 +631,7 @@ async function buildSnapshot() {
     market("WTI", "WTI 국제유가", parseNumber(wti?.closePrice), parseNumber(wti?.fluctuationsRatio), wti?.localTradedAt, "Naver Finance", wti?.delayTimeName ?? "10분 지연"),
     market("ES", "미국 S&P 야간선물", es.value, es.changeRate, es.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NQ", "미국 나스닥 야간선물", nq.value, nq.changeRate, nq.timestamp, "Yahoo Finance", "거래소별 지연"),
-    market("KS200", "코스피200 야간선물", null, null, null, "KIS OpenAPI", hasKisCredentials() ? "차트에서 실시간 확인" : "APP KEY 연결 대기"),
+    market("KS200", "코스피200 주간선물", null, null, null, "KIS OpenAPI", hasKisCredentials() ? "주간장 08:45–15:45" : "APP KEY 연결 대기"),
     market("SP500", "S&P 500", sp500.value, sp500.changeRate, sp500.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NASDAQ", "나스닥 종합", nasdaq.value, nasdaq.changeRate, nasdaq.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("DOW", "다우존스", dow.value, dow.changeRate, dow.timestamp, "Yahoo Finance", "거래소별 지연"),
@@ -701,8 +701,8 @@ async function getMarketChart(symbolValue: string, period: string, minuteInterva
   const symbol = symbolValue.toUpperCase();
   if (symbol === "KS200") {
     const candles = period === "minute" ? await kisMinuteCandles(minuteInterval) : await kisDailyCandles(period);
-    if (!candles.length) throw new MarketApiError(502, "kis_chart_empty", "KIS 야간선물 차트 데이터가 비어 있습니다.");
-    return { status: "live", kind: "market", symbol, period, minuteInterval, effectivePeriod: period, source: "KIS OpenAPI · KRX 야간선물", delayed: false, candles, fetchedAt: new Date().toISOString() };
+    if (!candles.length) throw new MarketApiError(502, "kis_chart_empty", "KIS 주간선물 차트 데이터가 비어 있습니다.");
+    return { status: "live", kind: "market", symbol, period, minuteInterval, effectivePeriod: period, source: "KIS OpenAPI · KRX 주간선물", delayed: false, candles, fetchedAt: new Date().toISOString() };
   }
   const config = marketSymbols[symbol];
   if (!config) throw new MarketApiError(404, "market_not_found", "지원하지 않는 시장 지표입니다.");
