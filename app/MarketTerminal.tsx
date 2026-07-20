@@ -232,7 +232,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [clock, setClock] = useState(new Date());
+  const [clock, setClock] = useState<Date | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const chartRef = useRef<HTMLElement>(null);
 
@@ -250,8 +250,10 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
   }, "terminal-snapshot");
 
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(new Date()), 60000);
-    return () => window.clearInterval(timer);
+    const tick = () => setClock(new Date());
+    const initial = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 60000);
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -303,7 +305,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
     return () => { active = false; };
   }, [minuteInterval, period, selection, snapshot?.fetchedAt]);
 
-  const kstHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", hour: "2-digit", hourCycle: "h23" }).format(clock));
+  const kstHour = clock ? Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", hour: "2-digit", hourCycle: "h23" }).format(clock)) : 12;
   const nightMode = kstHour >= 20 || kstHour < 8;
   const selectedPair = selection.kind === "pair" ? snapshot?.pairs.find((item) => item.id === selection.id) ?? null : null;
   const selectedPairMeta = selection.kind === "pair" ? pairDirectory.find((item) => item.id === selection.id) ?? pairDirectory[0] : null;
@@ -397,7 +399,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
             </>}
             {(selection.kind === "indicator" || selection.kind === "market") && <>
               <div className="detail-kicker">MARKET INDICATOR <i /></div><p>{selectedSubtitle}</p><strong className="stock-symbol">{selection.symbol}</strong><h3>{selection.label}</h3>
-              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{timeLabel(clock.toISOString())}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{period === "minute" ? `${minuteInterval}분봉` : chartMeta?.effectivePeriod ?? period}</dd></div>{isNightFutures && <div><dt>원본 심볼</dt><dd>KRX:K2I1!</dd></div>}</dl>
+              <dl><div><dt>세션</dt><dd>{nightMode ? "NIGHT" : "DAY"}</dd></div><div><dt>현재 KST</dt><dd>{clock ? timeLabel(clock.toISOString()) : "--:--:--"}</dd></div><div><dt>데이터</dt><dd>{chartMeta?.source ?? "공개 시세"}</dd></div><div><dt>차트 주기</dt><dd>{period === "minute" ? `${minuteInterval}분봉` : chartMeta?.effectivePeriod ?? period}</dd></div>{isNightFutures && <div><dt>원본 심볼</dt><dd>KRX:K2I1!</dd></div>}</dl>
             </>}
           </aside>
         </section>
