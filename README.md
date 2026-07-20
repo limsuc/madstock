@@ -2,6 +2,8 @@
 
 국내·미국 주식, 주요 시장 지수, KOSPI200 야간선물과 한국 원주↔해외 ADR 괴리율을 한 화면에서 확인하는 실시간 시장 대시보드입니다.
 
+공개 서비스: [madstock.vercel.app](https://madstock.vercel.app)
+
 ## 주요 기능
 
 - KOSPI·KOSDAQ·환율·원유·미국/아시아 지수 모니터링
