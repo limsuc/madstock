@@ -63,6 +63,7 @@ type SearchItem = { symbol: string; name: string; englishName: string; market: s
 
 let snapshotCache: { expiresAt: number; value: unknown } | undefined;
 let kisTokenCache: { token: string; expiresAt: number } | undefined;
+let kisTokenRequest: Promise<string> | undefined;
 
 class MarketApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -82,9 +83,52 @@ function hasKisCredentials() {
   return Boolean(process.env.KIS_APP_KEY?.trim() && process.env.KIS_APP_SECRET?.trim());
 }
 
-async function kisAccessToken() {
-  if (kisTokenCache && kisTokenCache.expiresAt > Date.now() + 60_000) return kisTokenCache.token;
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function edgeCache() {
+  if (typeof caches === "undefined") return null;
+  return (caches as CacheStorage & { default?: Cache }).default ?? null;
+}
+
+async function tokenCacheRequest(appKey: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(appKey));
+  const fingerprint = [...new Uint8Array(digest).slice(0, 8)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  return new Request(`https://mad-stock.internal/kis-token/${fingerprint}`);
+}
+
+async function cachedKisToken(appKey: string) {
+  try {
+    const cache = edgeCache();
+    if (!cache) return null;
+    const response = await cache.match(await tokenCacheRequest(appKey));
+    if (!response) return null;
+    const value = await response.json() as { token?: string; expiresAt?: number };
+    if (!value.token || !value.expiresAt || value.expiresAt <= Date.now() + 60_000) return null;
+    return { token: value.token, expiresAt: value.expiresAt };
+  } catch { return null; }
+}
+
+async function cacheKisToken(appKey: string, value: { token: string; expiresAt: number }) {
+  try {
+    const cache = edgeCache();
+    if (!cache) return;
+    const maxAge = Math.max(60, Math.floor((value.expiresAt - Date.now()) / 1000));
+    await cache.put(await tokenCacheRequest(appKey), new Response(JSON.stringify(value), {
+      headers: { "Cache-Control": `max-age=${maxAge}`, "Content-Type": "application/json" },
+    }));
+  } catch { /* Memory cache remains available when edge cache is unavailable. */ }
+}
+
+async function issueKisAccessToken() {
   const { appKey, appSecret } = kisCredentials();
+  const edgeToken = await cachedKisToken(appKey);
+  if (edgeToken) {
+    kisTokenCache = edgeToken;
+    return edgeToken.token;
+  }
+  if (kisTokenCache && kisTokenCache.expiresAt > Date.now() + 60_000) return kisTokenCache.token;
   const response = await fetch(`${KIS_API}/oauth2/tokenP`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -94,21 +138,37 @@ async function kisAccessToken() {
   const body = await response.json() as { access_token?: string; expires_in?: number; error_description?: string };
   if (!response.ok || !body.access_token) throw new MarketApiError(502, "kis_auth_failed", body.error_description ?? "KIS 시세 인증에 실패했습니다.");
   kisTokenCache = { token: body.access_token, expiresAt: Date.now() + Math.max(300, body.expires_in ?? 3600) * 1000 };
+  await cacheKisToken(appKey, kisTokenCache);
   return body.access_token;
+}
+
+async function kisAccessToken() {
+  if (kisTokenCache && kisTokenCache.expiresAt > Date.now() + 60_000) return kisTokenCache.token;
+  if (!kisTokenRequest) kisTokenRequest = issueKisAccessToken();
+  try { return await kisTokenRequest; }
+  finally { kisTokenRequest = undefined; }
 }
 
 async function kisGet(path: string, trId: string, params: Record<string, string>) {
   const { appKey, appSecret } = kisCredentials();
   const token = await kisAccessToken();
   const query = new URLSearchParams(params);
-  const response = await fetch(`${KIS_API}${path}?${query}`, {
-    headers: { authorization: `Bearer ${token}`, appkey: appKey, appsecret: appSecret, tr_id: trId, custtype: "P", Accept: "application/json" },
-    cache: "no-store",
-    signal: AbortSignal.timeout(7000),
-  });
-  const body = await response.json() as KisResponse;
-  if (!response.ok || (body.rt_cd != null && body.rt_cd !== "0")) throw new MarketApiError(response.status >= 400 ? response.status : 502, "kis_market_error", body.msg1 ?? `KIS 시세 응답 오류 (${body.msg_cd ?? response.status})`);
-  return body;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await fetch(`${KIS_API}${path}?${query}`, {
+      headers: { authorization: `Bearer ${token}`, appkey: appKey, appsecret: appSecret, tr_id: trId, custtype: "P", Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(7000),
+    });
+    const body = await response.json() as KisResponse;
+    const rateLimited = body.msg_cd === "EGW00201" || /초당\s*거래건수/.test(body.msg1 ?? "");
+    if ((!response.ok || (body.rt_cd != null && body.rt_cd !== "0")) && rateLimited && attempt === 0) {
+      await wait(1100);
+      continue;
+    }
+    if (!response.ok || (body.rt_cd != null && body.rt_cd !== "0")) throw new MarketApiError(response.status >= 400 ? response.status : 502, "kis_market_error", body.msg1 ?? `KIS 시세 응답 오류 (${body.msg_cd ?? response.status})`);
+    return body;
+  }
+  throw new MarketApiError(502, "kis_market_error", "KIS 시세 호출 한도를 잠시 초과했습니다.");
 }
 
 function kisRows(value: KisRecord | KisRecord[] | undefined) {
@@ -151,24 +211,12 @@ function candlesFromKis(rows: KisRecord[], fallbackDate: string) {
   });
 }
 
-async function kisNightQuote() {
-  const { symbol } = kisCredentials();
-  const body = await kisGet("/uapi/domestic-futureoption/v1/quotations/inquire-price", "FHMIF10000000", { FID_COND_MRKT_DIV_CODE: "F", FID_INPUT_ISCD: symbol });
-  const rows = [...kisRows(body.output1), ...kisRows(body.output2), ...kisRows(body.output3)];
-  const row = rows.find((item) => parseNumber(recordValue(item, ["futs_prpr", "stck_prpr"])) != null);
-  if (!row) throw new MarketApiError(502, "kis_quote_empty", "KIS 야간선물 현재가가 비어 있습니다.");
-  const value = parseNumber(recordValue(row, ["futs_prpr", "stck_prpr"]));
-  const changeRate = parseNumber(recordValue(row, ["futs_prdy_ctrt", "prdy_ctrt", "change_pct"]));
-  const time = String(recordValue(row, ["bsop_hour", "futs_cntg_hour", "stck_cntg_hour"]) ?? "").replace(/[^0-9]/g, "").slice(0, 6);
-  const cursor = kstCursor();
-  return { value, changeRate, timestamp: time ? kisTimestamp({ bsop_hour: time }, cursor.date) : new Date().toISOString(), symbol };
-}
-
 async function kisMinuteCandles(interval: MinuteInterval) {
   const { symbol } = kisCredentials();
   let cursor = kstCursor(); const collected: Candle[] = [];
   const pageCount = interval >= 30 ? 4 : 3;
   for (let page = 0; page < pageCount; page += 1) {
+    if (page > 0) await wait(1100);
     const body = await kisGet("/uapi/domestic-futureoption/v1/quotations/inquire-time-fuopchartprice", "FHKIF03020200", {
       FID_COND_MRKT_DIV_CODE: "F", FID_INPUT_ISCD: symbol, FID_HOUR_CLS_CODE: "60", FID_PW_DATA_INCU_YN: "Y",
       FID_FAKE_TICK_INCU_YN: "N", FID_INPUT_DATE_1: cursor.date, FID_INPUT_HOUR_1: cursor.hour,
@@ -449,7 +497,7 @@ async function yahooQuote(symbol: string) {
 }
 
 async function buildSnapshot() {
-  const [kospiResult, kosdaqResult, usdResult, jpyResult, majorsResult, es, nq, sp500, nasdaq, dow, nikkei, hangSeng, vix, gold, kisNight, ...pairResults] = await Promise.all([
+  const [kospiResult, kosdaqResult, usdResult, jpyResult, majorsResult, es, nq, sp500, nasdaq, dow, nikkei, hangSeng, vix, gold, ...pairResults] = await Promise.all([
     latestIndex("KOSPI").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     latestIndex("KOSDAQ").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     latestExchange("FX_USDKRW").then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
@@ -457,7 +505,6 @@ async function buildSnapshot() {
     providerGet<{ majors?: NaverMajor[] }>(`${NAVER_API}/marketindex/majors/part1`).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
     yahooQuote("ES=F"), yahooQuote("NQ=F"),
     yahooQuote("^GSPC"), yahooQuote("^IXIC"), yahooQuote("^DJI"), yahooQuote("^N225"), yahooQuote("^HSI"), yahooQuote("^VIX"), yahooQuote("GC=F"),
-    hasKisCredentials() ? kisNightQuote().catch(() => null) : Promise.resolve(null),
     ...Object.values(adrPairs).flatMap((pair) => [
       naverBasic(pair.krSymbol).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
       naverBasic(pair.globalSymbol).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const })),
@@ -484,7 +531,7 @@ async function buildSnapshot() {
     market("WTI", "WTI 국제유가", parseNumber(wti?.closePrice), parseNumber(wti?.fluctuationsRatio), wti?.localTradedAt, "Naver Finance", wti?.delayTimeName ?? "10분 지연"),
     market("ES", "미국 S&P 야간선물", es.value, es.changeRate, es.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NQ", "미국 나스닥 야간선물", nq.value, nq.changeRate, nq.timestamp, "Yahoo Finance", "거래소별 지연"),
-    market("KS200", "코스피200 야간선물", kisNight?.value ?? null, kisNight?.changeRate ?? null, kisNight?.timestamp ?? null, "KIS OpenAPI", kisNight ? "KRX 야간 시세" : "APP KEY 연결 대기"),
+    market("KS200", "코스피200 야간선물", null, null, null, "KIS OpenAPI", hasKisCredentials() ? "차트에서 실시간 확인" : "APP KEY 연결 대기"),
     market("SP500", "S&P 500", sp500.value, sp500.changeRate, sp500.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("NASDAQ", "나스닥 종합", nasdaq.value, nasdaq.changeRate, nasdaq.timestamp, "Yahoo Finance", "거래소별 지연"),
     market("DOW", "다우존스", dow.value, dow.changeRate, dow.timestamp, "Yahoo Finance", "거래소별 지연"),

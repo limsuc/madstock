@@ -50,7 +50,8 @@ test("keeps market access read-only and renders dated chart routes", async () =>
   assert.match(route, /KIS_APP_KEY/);
   assert.match(route, /FHKIF03020200/);
   assert.match(route, /FHKIF03020100/);
-  assert.match(route, /FHMIF10000000/);
+  assert.match(route, /caches as CacheStorage/);
+  assert.match(route, /EGW00201/);
   assert.doesNotMatch(route, /CANO|ACNT_PRDT_CD|inquire-balance|order-cash/);
   assert.doesNotMatch(home + terminal, /TradingViewNightFutures|embed-widget-advanced-chart/);
   assert.match(matrix, /visibilitychange/);

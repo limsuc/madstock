@@ -62,6 +62,8 @@ export function HomeMarketChart({ chart, metric }: { chart: (typeof featuredChar
   const step = candles.length ? plotWidth / candles.length : 1;
   const y = (value: number) => 10 + (max - value) / range * plotHeight;
   const hovered = hoverIndex == null ? null : candles[hoverIndex];
+  const latest = candles[candles.length - 1];
+  const chartChangeRate = candles.length > 1 && candles[0].close ? (latest.close / candles[0].close - 1) * 100 : null;
   const updateHover = (event: ReactPointerEvent<HTMLDivElement>) => {
     const rect = plotRef.current?.getBoundingClientRect();
     if (!rect || !candles.length) return;
@@ -69,7 +71,7 @@ export function HomeMarketChart({ chart, metric }: { chart: (typeof featuredChar
   };
 
   return <article className="home-live-chart">
-    <header><div><span>{chart.eyebrow}</span><h2>{chart.label}</h2></div><div className={`home-chart-change ${(metric?.changeRate ?? 0) < 0 ? "negative" : ""}`}><strong>{formatNumber(hovered?.close ?? metric?.value)}</strong><small>{hovered ? axisLabel(hovered.timestamp) : signed(metric?.changeRate)}</small></div></header>
+    <header><div><span>{chart.eyebrow}</span><h2>{chart.label}</h2></div><div className={`home-chart-change ${(chartChangeRate ?? metric?.changeRate ?? 0) < 0 ? "negative" : ""}`}><strong>{formatNumber(hovered?.close ?? latest?.close ?? metric?.value)}</strong><small>{hovered ? axisLabel(hovered.timestamp) : signed(chartChangeRate ?? metric?.changeRate)}</small></div></header>
     <div className="home-minute-control" aria-label={`${chart.label} 분봉 간격`}>
       {minuteIntervals.map((item) => <button type="button" key={item} className={interval === item ? "active" : ""} onClick={() => { setLoading(true); setInterval(item); }}>{item}분</button>)}
     </div>
