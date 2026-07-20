@@ -1,6 +1,6 @@
 :root {
-  --font-geist-sans: "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
-  --font-geist-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --font-geist-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
+  --font-geist-mono: "SFMono-Regular", Consolas, "Liberation Mono", "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
   --bg: #020604;
   --panel: rgba(5, 15, 9, .91);
   --panel-solid: #06110a;
@@ -20,7 +20,7 @@
 * { box-sizing: border-box; }
 html, body { max-width: 100%; overflow-x: clip; }
 html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-geist-sans), sans-serif; font-size: 16px; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-geist-sans); font-size: 16px; font-synthesis: none; }
 button, input { font: inherit; }
 button { color: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
