@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { readMarketCache, writeMarketCache } from "../../../db/cache";
+import { readMarketCache, writeMarketCache } from "../../../lib/market-cache";
 
 const NAVER_API = "https://api.stock.naver.com";
 const NAVER_MOBILE = "https://m.stock.naver.com/api";

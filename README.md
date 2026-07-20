@@ -1,98 +1,41 @@
-# vinext-starter
+# MAD STOCK
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+국내·미국 주식, 주요 시장 지수, KOSPI200 야간선물과 한국 원주↔해외 ADR 괴리율을 한 화면에서 확인하는 실시간 시장 대시보드입니다.
 
-## Prerequisites
+## 주요 기능
 
-- Node.js `>=22.13.0`
+- KOSPI·KOSDAQ·환율·원유·미국/아시아 지수 모니터링
+- KIS OpenAPI 기반 KOSPI200 야간선물 1·5·10·30·60분봉
+- 일봉·주봉·월봉 및 마우스·터치 OHLC 조회
+- SK하이닉스 등 한국 원주와 해외 ADR의 환율·전환비율 반영 비교
+- 한국·미국 종목 검색과 빠른 종목 메뉴
+- 60초 갱신, 화면 비활성 시 요청 중단, 서버 캐시를 통한 API 사용량 절감
 
-## Quick Start
+## 개인정보 원칙
+
+공개 시장 시세만 조회합니다. 계좌번호, 잔고, 보유종목, 주문·체결 등 개인 투자정보 API는 사용하지 않습니다.
+
+## 환경변수
+
+`.env.example`을 참고해 `.env.local`에 아래 값을 설정합니다. 비밀값은 Git에 커밋하지 않습니다.
+
+```env
+KIS_APP_KEY=
+KIS_APP_SECRET=
+KIS_FUTURES_SYMBOL=A01609
+```
+
+## 실행
 
 ```bash
 npm install
 npm run dev
-npm run build
 ```
 
-This starter does not use `wrangler.jsonc`.
+검증은 `npm run lint`, `npm test`, `npm run build`로 수행합니다.
 
-## Included Shape
+## 배포
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+표준 Next.js 프로젝트이며 Vercel에서 GitHub 저장소를 연결하면 자동 배포할 수 있습니다. KIS 키는 Vercel 프로젝트의 암호화된 환경변수로 등록해야 합니다.
 
-## Workspace Auth Headers
-
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+시세는 정보 제공용이며 공급자·거래소 정책에 따라 지연되거나 일시 중단될 수 있습니다.

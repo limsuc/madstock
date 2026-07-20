@@ -1,6 +1,6 @@
-@import "tailwindcss";
-
 :root {
+  --font-geist-sans: "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+  --font-geist-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --bg: #020604;
   --panel: rgba(5, 15, 9, .91);
   --panel-solid: #06110a;
