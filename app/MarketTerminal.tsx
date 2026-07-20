@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import MatrixRain from "./components/MatrixRain";
+import { MarketTicker } from "./components/MarketTicker";
 import { useVisiblePolling } from "./hooks/useVisiblePolling";
 
 type Period = "minute" | "day" | "week" | "month";
@@ -325,6 +326,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
   return (
     <div className="terminal-shell">
       <MatrixRain />
+      <MarketTicker markets={snapshot?.markets} />
       <button className="mobile-menu" type="button" onClick={() => setSidebarOpen((value) => !value)} aria-label="종목 사이드바 열기">{sidebarOpen ? "×" : "☰"}</button>
       <aside className={sidebarOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><span>M//S</span><div><b>MAD STOCK</b><small>GLOBAL PRICE MATRIX</small></div></div>

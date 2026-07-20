@@ -27,12 +27,13 @@ test("server-renders the MAD STOCK market home", async () => {
 });
 
 test("keeps market access read-only and renders dated chart routes", async () => {
-  const [route, home, terminal, matrix, polling] = await Promise.all([
+  const [route, home, terminal, matrix, polling, ticker] = await Promise.all([
     readFile(new URL("../app/api/market/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/MarketTerminal.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/components/MatrixRain.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/hooks/useVisiblePolling.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/MarketTicker.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(route, /api\.stock\.naver\.com/);
   assert.match(route, /query1\.finance\.yahoo\.com/);
@@ -57,6 +58,9 @@ test("keeps market access read-only and renders dated chart routes", async () =>
   assert.match(route, /pageCount = cached\?\.candles\.length \? 1 : 4/);
   assert.match(polling, /visibilitychange/);
   assert.match(polling, /document\.visibilityState/);
+  assert.match(home + terminal, /MarketTicker/);
+  assert.match(ticker, /실시간 주요 지수 흐름/);
+  assert.match(ticker, /charts\?market=/);
   assert.doesNotMatch(route, /CANO|ACNT_PRDT_CD|inquire-balance|order-cash/);
   assert.doesNotMatch(home + terminal, /TradingViewNightFutures|embed-widget-advanced-chart/);
   assert.match(matrix, /visibilitychange/);

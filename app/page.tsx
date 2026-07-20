@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { featuredCharts, HomeMarketChart } from "./components/HomeMarketChart";
+import { MarketTicker } from "./components/MarketTicker";
 import MatrixRain from "./components/MatrixRain";
 import { useVisiblePolling } from "./hooks/useVisiblePolling";
 
@@ -69,6 +70,7 @@ export default function MarketHome() {
   return (
     <div className="terminal-shell home-terminal">
       <MatrixRain />
+      <MarketTicker markets={snapshot?.markets} />
       <button className="mobile-menu" type="button" onClick={() => setSidebarOpen((value) => !value)} aria-label="메뉴 열기">{sidebarOpen ? "×" : "☰"}</button>
       <aside className={sidebarOpen ? "sidebar home-sidebar open" : "sidebar home-sidebar"}>
         <div className="sidebar-brand"><span>M//S</span><div><b>MAD STOCK</b><small>GLOBAL PRICE MATRIX</small></div></div>
