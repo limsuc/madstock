@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import MatrixRain from "./components/MatrixRain";
+import { useVisiblePolling } from "./hooks/useVisiblePolling";
 
 type Period = "minute" | "day" | "week" | "month";
 type MinuteInterval = 1 | 5 | 10 | 30 | 60;
@@ -234,23 +235,18 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
   const searchRef = useRef<HTMLInputElement>(null);
   const chartRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const response = await fetch("/api/market", { cache: "no-store" });
-        const data = await response.json();
-        if (!active) return;
-        if (!response.ok || data.status !== "live") {
-          const code = data.code === "credentials_required" ? "credentials_required" : data.code === "ip_not_allowed" ? "ip_not_allowed" : "error";
-          setFeedStatus(code); setFeedMessage(data.message ?? "시세 서버 재연결 중"); return;
-        }
-        setSnapshot(data); setFeedStatus("live"); setFeedMessage(`${data.source} · ${timeLabel(data.fetchedAt)} KST`);
-      } catch { if (active) { setFeedStatus("error"); setFeedMessage("시세 서버 재연결 중"); } }
-    };
-    refresh(); const timer = window.setInterval(refresh, 30000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
+  useVisiblePolling(async (signal) => {
+    try {
+      const response = await fetch("/api/market", { cache: "no-store", signal });
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (!response.ok || data.status !== "live") {
+        const code = data.code === "credentials_required" ? "credentials_required" : data.code === "ip_not_allowed" ? "ip_not_allowed" : "error";
+        setFeedStatus(code); setFeedMessage(data.message ?? "시세 서버 재연결 중"); return;
+      }
+      setSnapshot(data); setFeedStatus("live"); setFeedMessage(`${data.source} · ${timeLabel(data.fetchedAt)} KST`);
+    } catch { if (!signal.aborted) { setFeedStatus("error"); setFeedMessage("시세 서버 재연결 중"); } }
+  }, "terminal-snapshot");
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 60000);
@@ -384,7 +380,7 @@ export default function MarketTerminal({ initialMarket }: { initialMarket?: stri
               </div>
             </div>
             <FinancialChart candles={selection.kind === "stock" ? stockData?.candles : selection.kind === "indicator" || selection.kind === "market" ? indicatorCandles ?? undefined : undefined} krSeries={selection.kind === "pair" ? pairChart?.krSeries : undefined} globalSeries={selection.kind === "pair" ? pairChart?.globalSeries : undefined} currency={selection.kind === "stock" ? stockData?.price.currency : undefined} loading={chartLoading} error={chartError} period={period} />
-            <div className="chart-foot"><span>UPDATED <b>{timeLabel(selection.kind === "stock" ? stockData?.price.timestamp : snapshot?.fetchedAt)}</b></span><span>SOURCE <b>{chartMeta?.source ?? snapshot?.source ?? "PUBLIC MARKET FEED"}</b></span><span>PERIOD <b>{chartMeta?.effectivePeriod === "minute" ? `${minuteInterval} MIN` : chartMeta?.effectivePeriod?.toUpperCase() ?? period.toUpperCase()}{chartMeta?.delayed ? selection.kind === "market" && selection.symbol === "KS200" ? " · KOSPI200 INDEX REFERENCE" : " · DAILY FALLBACK" : ""}</b></span><span>REFRESH <b>30 SEC</b></span></div>
+            <div className="chart-foot"><span>UPDATED <b>{timeLabel(selection.kind === "stock" ? stockData?.price.timestamp : snapshot?.fetchedAt)}</b></span><span>SOURCE <b>{chartMeta?.source ?? snapshot?.source ?? "PUBLIC MARKET FEED"}</b></span><span>PERIOD <b>{chartMeta?.effectivePeriod === "minute" ? `${minuteInterval} MIN` : chartMeta?.effectivePeriod?.toUpperCase() ?? period.toUpperCase()}{chartMeta?.delayed ? selection.kind === "market" && selection.symbol === "KS200" ? " · KOSPI200 INDEX REFERENCE" : " · DAILY FALLBACK" : ""}</b></span><span>REFRESH <b>60 SEC</b></span></div>
           </article>
 
           <aside className="detail-panel">

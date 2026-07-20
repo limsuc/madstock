@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useVisiblePolling } from "../hooks/useVisiblePolling";
 
 type MinuteInterval = 1 | 5 | 10 | 30 | 60;
 type Candle = { timestamp: string; open: number; high: number; low: number; close: number; volume: number };
@@ -38,21 +39,16 @@ export function HomeMarketChart({ chart, metric }: { chart: (typeof featuredChar
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const plotRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const response = await fetch(`/api/market?mode=market-chart&symbol=${chart.symbol}&period=minute&interval=${interval}`, { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message ?? "차트 조회 실패");
-        if (active) { setCandles((data.candles ?? []).slice(-72)); setErrorMessage(null); }
-      } catch (error) { if (active) { setCandles([]); setErrorMessage(error instanceof Error ? error.message : "차트 조회 실패"); } }
-      finally { if (active) setLoading(false); }
-    };
-    refresh();
-    const timer = window.setInterval(refresh, 30000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [chart.symbol, interval]);
+  useVisiblePolling(async (signal) => {
+    try {
+      const response = await fetch(`/api/market?mode=market-chart&symbol=${chart.symbol}&period=minute&interval=${interval}`, { cache: "no-store", signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message ?? "차트 조회 실패");
+      if (!signal.aborted) { setCandles((data.candles ?? []).slice(-72)); setErrorMessage(null); }
+    } catch (error) {
+      if (!signal.aborted) { setCandles([]); setErrorMessage(error instanceof Error ? error.message : "차트 조회 실패"); }
+    } finally { if (!signal.aborted) setLoading(false); }
+  }, `${chart.symbol}-${interval}`);
 
   const values = candles.flatMap((item) => [item.low, item.high]);
   const min = values.length ? Math.min(...values) : 0;

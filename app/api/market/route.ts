@@ -6,6 +6,8 @@ const YAHOO_SEARCH = "https://query2.finance.yahoo.com/v1/finance/search";
 const YAHOO_CHARTS = ["https://query1.finance.yahoo.com/v8/finance/chart", "https://query2.finance.yahoo.com/v8/finance/chart"];
 const KIS_API = "https://openapi.koreainvestment.com:9443";
 const DEFAULT_KIS_FUTURES_SYMBOL = "A01609";
+const KIS_MINUTE_REFRESH_MS = 55_000;
+const KIS_DAILY_REFRESH_MS = 10 * 60_000;
 
 const adrPairs = {
   skhynix: { company: "SK하이닉스", companyEn: "SK hynix", krSymbol: "000660", globalSymbol: "SKHY", globalNaver: "SKHY.O", venue: "NASDAQ", underlyingPerDr: 0.1, ratio: "10 ADR : 1 원주" },
@@ -64,6 +66,9 @@ type SearchItem = { symbol: string; name: string; englishName: string; market: s
 let snapshotCache: { expiresAt: number; value: unknown } | undefined;
 let kisTokenCache: { token: string; expiresAt: number } | undefined;
 let kisTokenRequest: Promise<string> | undefined;
+let kisMinuteCandleCache: { key: string; fetchedAt: number; candles: Candle[] } | undefined;
+let kisMinuteCandleRequest: Promise<Candle[]> | undefined;
+const kisDailyCandleCache = new Map<string, { fetchedAt: number; candles: Candle[] }>();
 
 class MarketApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -92,10 +97,17 @@ function edgeCache() {
   return (caches as CacheStorage & { default?: Cache }).default ?? null;
 }
 
-async function tokenCacheRequest(appKey: string) {
+async function kisFingerprint(appKey: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(appKey));
-  const fingerprint = [...new Uint8Array(digest).slice(0, 8)].map((value) => value.toString(16).padStart(2, "0")).join("");
-  return new Request(`https://mad-stock.internal/kis-token/${fingerprint}`);
+  return [...new Uint8Array(digest).slice(0, 8)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function tokenCacheRequest(appKey: string) {
+  return new Request(`https://mad-stock.internal/kis-token/${await kisFingerprint(appKey)}`);
+}
+
+async function kisCacheRequest(appKey: string, scope: string) {
+  return new Request(`https://mad-stock.internal/kis-cache/${await kisFingerprint(appKey)}/${encodeURIComponent(scope)}`);
 }
 
 async function cachedKisToken(appKey: string) {
@@ -117,6 +129,28 @@ async function cacheKisToken(appKey: string, value: { token: string; expiresAt: 
     const maxAge = Math.max(60, Math.floor((value.expiresAt - Date.now()) / 1000));
     await cache.put(await tokenCacheRequest(appKey), new Response(JSON.stringify(value), {
       headers: { "Cache-Control": `max-age=${maxAge}`, "Content-Type": "application/json" },
+    }));
+  } catch { /* Memory cache remains available when edge cache is unavailable. */ }
+}
+
+async function cachedKisCandles(appKey: string, scope: string) {
+  try {
+    const cache = edgeCache();
+    if (!cache) return null;
+    const response = await cache.match(await kisCacheRequest(appKey, scope));
+    if (!response) return null;
+    const value = await response.json() as { fetchedAt?: number; candles?: Candle[] };
+    if (!value.fetchedAt || !Array.isArray(value.candles)) return null;
+    return { fetchedAt: value.fetchedAt, candles: value.candles };
+  } catch { return null; }
+}
+
+async function cacheKisCandles(appKey: string, scope: string, value: { fetchedAt: number; candles: Candle[] }) {
+  try {
+    const cache = edgeCache();
+    if (!cache) return;
+    await cache.put(await kisCacheRequest(appKey, scope), new Response(JSON.stringify(value), {
+      headers: { "Cache-Control": "max-age=90000", "Content-Type": "application/json" },
     }));
   } catch { /* Memory cache remains available when edge cache is unavailable. */ }
 }
@@ -211,37 +245,81 @@ function candlesFromKis(rows: KisRecord[], fallbackDate: string) {
   });
 }
 
-async function kisMinuteCandles(interval: MinuteInterval) {
-  const { symbol } = kisCredentials();
-  let cursor = kstCursor(); const collected: Candle[] = [];
-  const pageCount = interval >= 30 ? 4 : 3;
-  for (let page = 0; page < pageCount; page += 1) {
-    if (page > 0) await wait(1100);
-    const body = await kisGet("/uapi/domestic-futureoption/v1/quotations/inquire-time-fuopchartprice", "FHKIF03020200", {
-      FID_COND_MRKT_DIV_CODE: "F", FID_INPUT_ISCD: symbol, FID_HOUR_CLS_CODE: "60", FID_PW_DATA_INCU_YN: "Y",
-      FID_FAKE_TICK_INCU_YN: "N", FID_INPUT_DATE_1: cursor.date, FID_INPUT_HOUR_1: cursor.hour,
-    });
-    const candles = candlesFromKis(kisRows(body.output2), cursor.date);
-    if (!candles.length) break;
-    collected.push(...candles);
-    const oldest = candles.reduce((a, b) => a.timestamp < b.timestamp ? a : b);
-    const next = new Date(new Date(oldest.timestamp).getTime() - 60_000);
-    if (!Number.isFinite(next.getTime())) break;
-    cursor = kstCursor(next);
+async function kisMinuteHistory() {
+  const { appKey, symbol } = kisCredentials();
+  const key = `minute-${symbol}`;
+  let cached = kisMinuteCandleCache?.key === key ? kisMinuteCandleCache : undefined;
+  if (!cached || Date.now() - cached.fetchedAt >= KIS_MINUTE_REFRESH_MS) {
+    const edgeValue = await cachedKisCandles(appKey, key);
+    if (edgeValue && (!cached || edgeValue.fetchedAt > cached.fetchedAt)) cached = { key, ...edgeValue };
   }
-  const unique = [...new Map(collected.map((item) => [item.timestamp, item])).values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  return aggregateMinuteCandles(unique, interval);
+  if (cached && Date.now() - cached.fetchedAt < KIS_MINUTE_REFRESH_MS) {
+    kisMinuteCandleCache = cached;
+    return cached.candles;
+  }
+  if (kisMinuteCandleRequest) return kisMinuteCandleRequest;
+  kisMinuteCandleRequest = (async () => {
+    try {
+      let cursor = kstCursor(); const collected: Candle[] = [];
+      const pageCount = cached?.candles.length ? 1 : 4;
+      for (let page = 0; page < pageCount; page += 1) {
+        if (page > 0) await wait(1100);
+        const body = await kisGet("/uapi/domestic-futureoption/v1/quotations/inquire-time-fuopchartprice", "FHKIF03020200", {
+          FID_COND_MRKT_DIV_CODE: "F", FID_INPUT_ISCD: symbol, FID_HOUR_CLS_CODE: "60", FID_PW_DATA_INCU_YN: "Y",
+          FID_FAKE_TICK_INCU_YN: "N", FID_INPUT_DATE_1: cursor.date, FID_INPUT_HOUR_1: cursor.hour,
+        });
+        const candles = candlesFromKis(kisRows(body.output2), cursor.date);
+        if (!candles.length) break;
+        collected.push(...candles);
+        const oldest = candles.reduce((a, b) => a.timestamp < b.timestamp ? a : b);
+        const next = new Date(new Date(oldest.timestamp).getTime() - 60_000);
+        if (!Number.isFinite(next.getTime())) break;
+        cursor = kstCursor(next);
+      }
+      const merged = [...new Map([...(cached?.candles ?? []), ...collected].map((item) => [item.timestamp, item])).values()]
+        .sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-1200);
+      if (!merged.length) throw new MarketApiError(502, "kis_chart_empty", "KIS 야간선물 차트 데이터가 비어 있습니다.");
+      const value = { fetchedAt: Date.now(), candles: merged };
+      kisMinuteCandleCache = { key, ...value };
+      await cacheKisCandles(appKey, key, value);
+      return merged;
+    } catch (error) {
+      if (cached?.candles.length) return cached.candles;
+      throw error;
+    }
+  })();
+  try { return await kisMinuteCandleRequest; }
+  finally { kisMinuteCandleRequest = undefined; }
+}
+
+async function kisMinuteCandles(interval: MinuteInterval) {
+  return aggregateMinuteCandles(await kisMinuteHistory(), interval);
 }
 
 async function kisDailyCandles(period: string) {
-  const { symbol } = kisCredentials();
+  const { appKey, symbol } = kisCredentials();
+  const key = `daily-${symbol}-${period}`;
+  let cached = kisDailyCandleCache.get(key);
+  if (!cached || Date.now() - cached.fetchedAt >= KIS_DAILY_REFRESH_MS) {
+    const edgeValue = await cachedKisCandles(appKey, key);
+    if (edgeValue && (!cached || edgeValue.fetchedAt > cached.fetchedAt)) cached = edgeValue;
+  }
+  if (cached && Date.now() - cached.fetchedAt < KIS_DAILY_REFRESH_MS) {
+    kisDailyCandleCache.set(key, cached);
+    return cached.candles;
+  }
   const now = new Date(); const end = kstCursor(now).date;
   const startDate = new Date(now); startDate.setUTCFullYear(startDate.getUTCFullYear() - (period === "month" ? 10 : period === "week" ? 5 : 1));
   const start = kstCursor(startDate).date; const code = period === "month" ? "M" : period === "week" ? "W" : "D";
   const body = await kisGet("/uapi/domestic-futureoption/v1/quotations/inquire-daily-fuopchartprice", "FHKIF03020100", {
     FID_COND_MRKT_DIV_CODE: "F", FID_INPUT_ISCD: symbol, FID_INPUT_DATE_1: start, FID_INPUT_DATE_2: end, FID_PERIOD_DIV_CODE: code,
   });
-  return candlesFromKis(kisRows(body.output2), end).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const candles = candlesFromKis(kisRows(body.output2), end).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  if (!candles.length && cached?.candles.length) return cached.candles;
+  const value = { fetchedAt: Date.now(), candles };
+  kisDailyCandleCache.set(key, value);
+  await cacheKisCandles(appKey, key, value);
+  return candles;
 }
 
 function json(data: unknown, status = 200) {
@@ -541,7 +619,7 @@ async function buildSnapshot() {
     market("GOLD", "금 선물", gold.value, gold.changeRate, gold.timestamp, "Yahoo Finance", "거래소별 지연"),
   ];
   return {
-    status: "live", source: `Naver Finance + Yahoo Finance${hasKisCredentials() ? " + KIS OpenAPI" : ""}`, providerMode: "read-only-market-feeds", fetchedAt: new Date().toISOString(), pollIntervalMs: 30000,
+    status: "live", source: `Naver Finance + Yahoo Finance${hasKisCredentials() ? " + KIS OpenAPI" : ""}`, providerMode: "read-only-market-feeds", fetchedAt: new Date().toISOString(), pollIntervalMs: 60000,
     fx: { symbol: "USDKRW", label: "원/달러", value: fxValue, timestamp: majorUsd?.localTradedAt ?? (usdResult.ok ? usdResult.value.localTradedAt : null) },
     indicators: markets.slice(0, 2), markets, pairs,
     privacy: "public_market_data_only",

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { featuredCharts, HomeMarketChart } from "./components/HomeMarketChart";
 import MatrixRain from "./components/MatrixRain";
+import { useVisiblePolling } from "./hooks/useVisiblePolling";
 
 type MarketMetric = {
   symbol: string;
@@ -50,24 +51,18 @@ export default function MarketHome() {
   const [message, setMessage] = useState("공개 시세 연결 중");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const response = await fetch("/api/market", { cache: "no-store" });
-        const data = await response.json();
-        if (!active) return;
-        if (!response.ok || data.status !== "live") throw new Error(data.message ?? "시세 연결 실패");
-        setSnapshot(data);
-        setMessage(`${data.source} · ${timeLabel(data.fetchedAt)} KST`);
-      } catch (error) {
-        if (active) setMessage(error instanceof Error ? error.message : "시세 서버 재연결 중");
-      }
-    };
-    refresh();
-    const timer = window.setInterval(refresh, 30000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
+  useVisiblePolling(async (signal) => {
+    try {
+      const response = await fetch("/api/market", { cache: "no-store", signal });
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (!response.ok || data.status !== "live") throw new Error(data.message ?? "시세 연결 실패");
+      setSnapshot(data);
+      setMessage(`${data.source} · ${timeLabel(data.fetchedAt)} KST`);
+    } catch (error) {
+      if (!signal.aborted) setMessage(error instanceof Error ? error.message : "시세 서버 재연결 중");
+    }
+  }, "home-snapshot");
 
   const marketMap = useMemo(() => new Map((snapshot?.markets ?? []).map((item) => [item.symbol, item])), [snapshot]);
 
@@ -117,7 +112,7 @@ export default function MarketHome() {
           ))}
         </div>
 
-        <footer><span>MAD STOCK 2026</span><p>공개 시장 시세만 표시하며 개인 계좌·잔고·주문 정보는 요청하지 않습니다. 시세는 공급자와 거래소 정책에 따라 지연될 수 있습니다.</p><b>30 SEC REFRESH</b></footer>
+        <footer><span>MAD STOCK 2026</span><p>공개 시장 시세만 표시하며 개인 계좌·잔고·주문 정보는 요청하지 않습니다. 시세는 공급자와 거래소 정책에 따라 지연될 수 있습니다.</p><b>60 SEC REFRESH</b></footer>
       </main>
     </div>
   );
